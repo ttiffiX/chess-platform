@@ -1,0 +1,10 @@
+server:
+  forward-headers-strategy: framework
+
+spring:
+  mongodb:
+    uri: ${MONGO_URI:mongodb://mongodb:27017/chess_db}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
