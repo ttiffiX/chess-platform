@@ -25,6 +25,10 @@ FROM eclipse-temurin:25-jre AS runtime
 
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 # Create non-root user for security
 RUN groupadd --system --gid 10001 app \
     && useradd --system \

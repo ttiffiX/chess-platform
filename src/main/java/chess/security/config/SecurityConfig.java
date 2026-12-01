@@ -41,7 +41,9 @@ public class SecurityConfig {
                                 "/oauth2/**",
                                 "/api/auth/**",
                                 "/ws-chess",
-                                "/ws-chess/**"
+                                "/ws-chess/**",
+                                "/actuator/health",
+                                "/actuator/health/**"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )
