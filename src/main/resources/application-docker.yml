@@ -8,3 +8,9 @@ spring:
   data:
     redis:
       host: ${REDIS_HOST:redis}
+
+logging:
+  level:
+    root: INFO
+    chess: INFO
+    org.mongodb.driver: WARN

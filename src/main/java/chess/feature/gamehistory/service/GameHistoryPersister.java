@@ -37,6 +37,11 @@ public class GameHistoryPersister {
             executor.execute(() -> attempt(first));
         } catch (RejectedExecutionException e) {
             retryMap.put(gameHistory.getGameId(), first);   // hàng đợi đầy: để scheduler lo, không làm hỏng nước đi cuối
+
+            log.warn(
+                    "Game history executor queue full; deferred gameId={}",
+                    gameHistory.getGameId()
+            );
         }
     }
 
@@ -63,6 +68,15 @@ public class GameHistoryPersister {
             historyService.saveGameHistory(context.gameHistory());
             context.gameSession().markSaved();
             retryMap.remove(id);
+
+            log.info(
+                    "Game history saved gameId={} status={} plyCount={} attempts={}",
+                    id,
+                    context.gameHistory().getStatus(),
+                    context.gameHistory().getPlyCount(),
+                    context.attempts() + 1
+            );
+
         } catch (Exception e) {
             int attempts = context.attempts() + 1;
             Instant now = Instant.now();
@@ -71,7 +85,16 @@ public class GameHistoryPersister {
             if (giveUp) {
                 context.gameSession().markFailed();
                 retryMap.remove(id);
-                log.error("GAME HISTORY NOT SAVED id={} attempts={} gameHistory={}", id, attempts, context.gameHistory(), e);
+
+                log.error(
+                        "Game history permanently failed gameId={} status={} plyCount={} attempts={}",
+                        id,
+                        context.gameHistory().getStatus(),
+                        context.gameHistory().getPlyCount(),
+                        attempts,
+                        e
+                );
+
                 return;
             }
             retryMap.put(id, new RetryContext(context.gameSession(), context.gameHistory(), attempts, context.firstAt(),

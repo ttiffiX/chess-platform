@@ -11,6 +11,7 @@ import chess.feature.matchmaking.dto.MatchResult;
 import chess.feature.matchmaking.enums.MatchStatus;
 import chess.feature.matchmaking.enums.MatchmakingTimeControlPreset;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayDeque;
@@ -18,6 +19,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MatchmakingService {
@@ -60,7 +62,7 @@ public class MatchmakingService {
 
             Deque<String> queue = waitingQueues.computeIfAbsent(
                     timeControl,
-                    key -> new ArrayDeque<>()
+                    _ -> new ArrayDeque<>()
             );
 
             String opponentId = pollNextWaitingPlayer(queue, timeControl);
@@ -69,6 +71,12 @@ public class MatchmakingService {
             if (opponentId == null) {
                 queue.addLast(userId);
                 waitingPlayers.put(userId, timeControl);
+
+                log.info(
+                        "Player {} added to matchmaking queue for timeControl={}",
+                        userId,
+                        timeControl
+                );
 
                 return new MatchResult(false, null, null);
             }
@@ -85,6 +93,14 @@ public class MatchmakingService {
 
                 // Xóa đối thủ khỏi waiting list sau khi tạo game thành công.
                 waitingPlayers.remove(opponentId);
+
+                log.info(
+                        "Match found: player1={} player2={} gameId={} timeControl={}",
+                        userId,
+                        opponentId,
+                        session.getGameId(),
+                        timeControl
+                );
 
                 return new MatchResult(true, opponentId, session);
 
@@ -114,6 +130,12 @@ public class MatchmakingService {
             if (queue != null) {
                 queue.removeFirstOccurrence(userId);
             }
+
+            log.info(
+                    "Player {} removed from matchmaking queue for timeControl={}",
+                    userId,
+                    timeControl
+            );
 
             return true;
         }

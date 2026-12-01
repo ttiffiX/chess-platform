@@ -26,11 +26,10 @@ public class WebSocketExceptionHandler {
     public ApiResponse<Void> handleAppException(AppException ex) {
         ErrorCode errorCode = ex.getErrorCode();
 
-        log.warn(
-                "WebSocket Business Error [{} - {}]: {}",
+        log.debug(
+                "WebSocket request rejected code={} numericCode={}",
                 errorCode.name(),
-                errorCode.getNumericCode(),
-                ex.getMessage()
+                errorCode.getNumericCode()
         );
 
         return ApiResponse.error(
@@ -56,7 +55,11 @@ public class WebSocketExceptionHandler {
                 )
         );
 
-        log.warn("WebSocket Validation Errors: {}", errors);
+        log.debug(
+                "WebSocket validation failed fieldCount={} fields={}",
+                errors.size(),
+                errors.keySet()
+        );
 
         return ApiResponse.error(
                 ErrorCode.INVALID_INPUT.getNumericCode(),
@@ -73,7 +76,10 @@ public class WebSocketExceptionHandler {
     public ApiResponse<Void> handleMessageConversionException(
             MessageConversionException ex
     ) {
-        log.warn("Invalid WebSocket payload: {}", ex.getMessage());
+        log.debug(
+                "Invalid WebSocket payload cause={}",
+                ex.getMostSpecificCause().getClass().getSimpleName()
+        );
 
         return ApiResponse.error(
                 ErrorCode.INVALID_INPUT.getNumericCode(),

@@ -15,6 +15,7 @@ import chess.feature.game.event.GameFinishedEvent;
 import chess.feature.game.model.TimeControl;
 import chess.feature.game.session.GameSession;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class GameService {
@@ -72,6 +74,14 @@ public class GameService {
             activeGameByPlayer.put(player1Id, gameId);
             activeGameByPlayer.put(player2Id, gameId);
         }
+
+        log.info(
+                "Game created gameId={} baseSeconds={} incrementSeconds={}",
+                session.getGameId(),
+                request.baseTimeSeconds(),
+                request.incrementSeconds()
+        );
+
         return session;
     }
 
@@ -456,6 +466,14 @@ public class GameService {
 
     private void onGameFinished(GameSession session) {
         releasePlayers(session);
+
+        log.info(
+                "Game finished gameId={} result={} plyCount={}",
+                session.getGameId(),
+                session.getGame().getGameResult(),
+                session.getHistory().size()
+        );
+
         eventPublisher.publishEvent(new GameFinishedEvent(session));
     }
 

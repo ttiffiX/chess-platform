@@ -17,7 +17,7 @@ public class GameHistoryRetryScheduler {
         try {
             persister.retryDue();
             int pending = persister.pendingCount();
-            if (pending > 0) log.warn("{} game histories waiting for retry", pending);
+            if (pending > 0) log.debug("{} game histories waiting for retry", pending);
         } catch (Exception e) {
             log.error("Game history retry tick failed", e);
         }

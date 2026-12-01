@@ -91,7 +91,11 @@ public class JwtService {
 
             return expectedType.equals(actualType);
         } catch (JwtException | IllegalArgumentException e) {
-            log.debug("Invalid JWT: {}", e.getMessage());
+            log.debug(
+                    "JWT validation failed expectedType={} cause={}",
+                    expectedType,
+                    e.getClass().getSimpleName()
+            );
             return false;
         }
     }

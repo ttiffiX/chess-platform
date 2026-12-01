@@ -1,6 +1,7 @@
 package chess.exception;
 
 import chess.common.dto.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -21,7 +22,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AppException.class)
     public ResponseEntity<ApiResponse<Void>> handleAppException(AppException ex) {
         ErrorCode errorCode = ex.getErrorCode();
-        log.warn("Business Error [{} - {}]: {}", errorCode.name(), errorCode.getNumericCode(), ex.getMessage());
+        log.debug(
+                "Business request rejected code={} numericCode={}",
+                errorCode.name(),
+                errorCode.getNumericCode()
+        );
 
         return ResponseEntity
                 .status(errorCode.getHttpStatus())
@@ -30,7 +35,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MissingRequestCookieException.class)
     public ResponseEntity<ApiResponse<Void>> handleMissingCookie(MissingRequestCookieException ex) {
-        log.warn("Missing required cookie: {}", ex.getCookieName());
+        log.debug("Missing required cookie: {}", ex.getCookieName());
 
         ErrorCode errorCode = ErrorCode.REFRESH_TOKEN_MISSING;
         return ResponseEntity
@@ -43,7 +48,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
-        log.warn("Method not supported: {}", ex.getMessage());
+        log.debug("Method not supported: {}", ex.getMessage());
 
         return ResponseEntity
                 .status(ErrorCode.METHOD_NOT_ALLOWED.getHttpStatus())
@@ -55,7 +60,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleNoResourceFound(NoResourceFoundException ex) {
-        log.warn("Endpoint not found: {}", ex.getResourcePath());
+        log.debug("Endpoint not found: {}", ex.getResourcePath());
 
         return ResponseEntity
                 .status(ErrorCode.ENDPOINT_NOT_FOUND.getHttpStatus())
@@ -72,7 +77,11 @@ public class GlobalExceptionHandler {
                 errors.putIfAbsent(err.getField(), err.getDefaultMessage())
         );
 
-        log.warn("Validation Errors: {}", errors);
+        log.debug(
+                "Request validation failed fieldCount={} fields={}",
+                errors.size(),
+                errors.keySet()
+        );
 
         return ResponseEntity
                 .status(ErrorCode.INVALID_INPUT.getHttpStatus())
@@ -85,15 +94,23 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadable(HttpMessageNotReadableException ex) {
-        log.warn("Malformed JSON or invalid enum value: {}", ex.getMessage());
+        log.debug(
+                "Malformed request body cause={}",
+                ex.getMostSpecificCause().getClass().getSimpleName()
+        );
         return ResponseEntity
                 .status(ErrorCode.INVALID_INPUT.getHttpStatus())
                 .body(ApiResponse.error(ErrorCode.INVALID_INPUT.getNumericCode(), "Malformed JSON or invalid input"));
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> handleUnexpectedException(Exception ex) {
-        log.error("Unhandled System Bug: ", ex);
+    public ResponseEntity<ApiResponse<Void>> handleUnexpectedException(Exception ex, HttpServletRequest request) {
+        log.error(
+                "Unhandled request exception method={} uri={}",
+                request.getMethod(),
+                request.getRequestURI(),
+                ex
+        );
 
         return ResponseEntity
                 .status(ErrorCode.INTERNAL_SERVER_ERROR.getHttpStatus())

@@ -8,6 +8,7 @@ import chess.security.jwt.JwtService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.time.Duration;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
@@ -47,6 +49,9 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         String email = oAuth2User.getAttribute("email");
 
         if (googleId == null || email == null) {
+            log.warn(
+                    "OAuth2 login rejected provider=google reason=missing_attributes"
+            );
             getRedirectStrategy().sendRedirect(request, response, redirectUri + "?error=invalid_oauth_attributes");
             return;
         }
@@ -58,6 +63,10 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         User user = userService.processOAuthPostLogin(googleId, email, name, picture);
 
         if (user.isBanned()) {
+            log.warn(
+                    "OAuth2 login rejected provider=google reason=user_banned userId={}",
+                    user.getId()
+            );
             getRedirectStrategy().sendRedirect(request, response, redirectUri + "?error=banned");
             return;
         }
@@ -72,6 +81,11 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         // 5. Gắn Refresh Token vào HttpOnly Cookie
         ResponseCookie cookie = cookieUtils.createRefreshTokenCookie(refreshToken, refreshTokenTtl);
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+
+        log.info(
+                "OAuth2 login succeeded provider=google userId={}",
+                user.getId()
+        );
 
         // 6. Chuyển hướng về React Frontend
         getRedirectStrategy().sendRedirect(request, response, redirectUri);
