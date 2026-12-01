@@ -40,6 +40,8 @@ app:
     secret-key: ${JWT_SECRET}
     expiration-access-ms: 900000 # 15 phút cho Access Token
     expiration-refresh-ms: 604800000 # 7 ngày cho Refresh Token
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
   oauth2:
     frontend-redirect-uri: ${FRONTEND_REDIRECT_URI:http://localhost:5173/oauth2/redirect}
   game:
