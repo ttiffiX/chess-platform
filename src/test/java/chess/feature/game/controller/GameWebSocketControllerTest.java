@@ -5,7 +5,6 @@ import chess.engine.model.game.GameResult;
 import chess.engine.model.piece.Color;
 import chess.exception.AppException;
 import chess.exception.ErrorCode;
-import chess.feature.game.controller.GameWebSocketController;
 import chess.feature.game.dto.request.MoveRequest;
 import chess.feature.game.dto.response.GameEventResponse;
 import chess.feature.game.dto.response.GameUpdateResponse;
@@ -61,7 +60,7 @@ class GameWebSocketControllerTest {
                         INITIAL_FEN,
                         null,
                         false,
-                        60_000
+                        60_000L
                 ),
                 Map.of(),
                 60_000L,

@@ -4,7 +4,6 @@ import chess.common.dto.ApiResponse;
 import chess.engine.model.game.GameResult;
 import chess.exception.AppException;
 import chess.exception.ErrorCode;
-import chess.feature.game.controller.GameController;
 import chess.feature.game.dto.response.GameResponse;
 import chess.feature.game.model.Record;
 import chess.feature.game.service.GameService;
@@ -62,7 +61,7 @@ class GameControllerTest {
                         AFTER_E4_FEN,
                         null,
                         false,
-                        60_000
+                        60_000L
                 )
         );
 

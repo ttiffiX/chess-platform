@@ -63,7 +63,7 @@ public class GameAnalysisService {
                 );
             }
 
-            Integer moverClockAfterMs = clocksMs == null ? null : Math.toIntExact(clocksMs[i]);
+            Long moverClockAfterMs = clocksMs == null ? null : clocksMs[i];
 
             records.add(createReplayRecord(
                     game,
@@ -151,7 +151,7 @@ public class GameAnalysisService {
     private GameReplayRecordDto createReplayRecord(
             Game game,
             String move,
-            Integer moverClockAfterMs
+            Long moverClockAfterMs
     ) {
         return new GameReplayRecordDto(
                 move,

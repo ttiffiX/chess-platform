@@ -84,7 +84,7 @@ public class GameSession {
                 getFEN(),
                 game.getCapturedPiece(),
                 game.isInCheck(),
-                clock.isTimed() ? (int) clock.getStoredRemainingMs(game.getCurrentTurn().opposite()) : null
+                clock.isTimed() ? clock.getStoredRemainingMs(game.getCurrentTurn().opposite()) : null
         ));
     }
 
@@ -174,8 +174,8 @@ public class GameSession {
 
         long[] clocksMs = new long[history.size() - 1];
         for (int i = 1; i < history.size(); i++) {
-            Record record = history.get(i);
-            clocksMs[i - 1] = record.moverClockAfterMs() != null ? record.moverClockAfterMs() : 0;
+            Long remainingMs = history.get(i).moverClockAfterMs();
+            clocksMs[i - 1] = remainingMs != null ? remainingMs : 0L;
         }
         return clocksMs;
     }

@@ -15,7 +15,7 @@ public record GameReplayRecordDto(
         String capturedPiece,
 
         boolean inCheck,
-        Integer moverClockAfterMs,
+        Long moverClockAfterMs,
         Map<String, List<String>> legalMoves
 ) {
 }

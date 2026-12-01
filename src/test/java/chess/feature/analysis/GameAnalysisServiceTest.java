@@ -128,17 +128,17 @@ class GameAnalysisServiceTest {
             // Position after e2e4.
             assertEquals("e2e4", afterFirstMove.move());
             assertTrue(afterFirstMove.fen().contains(" b "));
-            assertEquals(Integer.valueOf(300_000), afterFirstMove.moverClockAfterMs());
+            assertEquals(Long.valueOf(300_000L), afterFirstMove.moverClockAfterMs());
 
             // Position after d7d5.
             assertEquals("d7d5", afterSecondMove.move());
             assertTrue(afterSecondMove.fen().contains(" w "));
-            assertEquals(Integer.valueOf(295_000), afterSecondMove.moverClockAfterMs());
+            assertEquals(Long.valueOf(295_000L), afterSecondMove.moverClockAfterMs());
 
             // Position after e4d5: White captures a Black pawn.
             assertEquals("e4d5", afterThirdMove.move());
             assertEquals("p", afterThirdMove.capturedPiece());
-            assertEquals(Integer.valueOf(290_000), afterThirdMove.moverClockAfterMs());
+            assertEquals(Long.valueOf(290_000L), afterThirdMove.moverClockAfterMs());
 
             assertTrue(afterThirdMove.fen().contains(" b "));
             assertFalse(afterThirdMove.legalMoves().isEmpty());

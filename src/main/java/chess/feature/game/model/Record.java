@@ -12,6 +12,6 @@ public record Record(
         String capturedPiece,
 
         boolean inCheck,
-        Integer moverClockAfterMs
+        Long moverClockAfterMs
 ) {
 }
