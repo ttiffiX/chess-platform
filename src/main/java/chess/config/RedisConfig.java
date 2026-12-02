@@ -1,31 +1,38 @@
 package chess.config;
 
+import chess.feature.gamehistory.entity.GameHistory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.RedisSerializer;
+import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration
 public class RedisConfig {
 
     @Bean
-    public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory connectionFactory) {
-        RedisTemplate<String, Object> template = new RedisTemplate<>();
+    public RedisTemplate<String, GameHistory> redisTemplate(
+            RedisConnectionFactory connectionFactory,
+            JsonMapper jsonMapper
+    ) {
+        RedisTemplate<String, GameHistory> template = new RedisTemplate<>();
         template.setConnectionFactory(connectionFactory);
 
-        // Serialize Key dưới dạng String thông thường
-        StringRedisSerializer stringSerializer = new StringRedisSerializer();
-        template.setKeySerializer(stringSerializer);
-        template.setHashKeySerializer(stringSerializer);
+        StringRedisSerializer keySerializer = new StringRedisSerializer();
 
-        // Serialize Value dưới dạng JSON
-        RedisSerializer<Object> jsonSerializer = RedisSerializer.json();
-        template.setValueSerializer(jsonSerializer);
-        template.setHashValueSerializer(jsonSerializer);
+        JacksonJsonRedisSerializer<GameHistory> valueSerializer =
+                new JacksonJsonRedisSerializer<>(jsonMapper, GameHistory.class);
+
+        template.setKeySerializer(keySerializer);
+        template.setHashKeySerializer(keySerializer);
+
+        template.setValueSerializer(valueSerializer);
+        template.setHashValueSerializer(valueSerializer);
 
         template.afterPropertiesSet();
+
         return template;
     }
 }
