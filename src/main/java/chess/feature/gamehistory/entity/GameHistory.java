@@ -2,6 +2,8 @@ package chess.feature.gamehistory.entity;
 
 import chess.engine.model.game.GameStatus;
 import chess.engine.model.piece.Color;
+import chess.feature.gamehistory.model.GameHistorySchema;
+import chess.feature.gamehistory.model.GameInterruptionReason;
 import lombok.*;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
@@ -23,7 +25,8 @@ public class GameHistory {
     private String gameId;
 
     @ToString.Include
-    private int schemaVersion;  // = 1
+    @Builder.Default
+    private int schemaVersion = GameHistorySchema.CURRENT_VERSION;
 
     @ToString.Include
     private String whitePlayerId;
@@ -37,7 +40,10 @@ public class GameHistory {
     private GameStatus status;
 
     @ToString.Include
-    private Color winner;                   // null nếu hòa
+    private GameInterruptionReason interruptionReason;
+
+    @ToString.Include
+    private Color winner;                   // null nếu hòa hoặc bị gián đoạn
 
     private long baseSeconds;
     private long incrementSeconds;

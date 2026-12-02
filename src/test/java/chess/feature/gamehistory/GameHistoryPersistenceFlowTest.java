@@ -10,6 +10,7 @@ import chess.feature.game.session.GameSession;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.event.GameHistoryListener;
 import chess.feature.gamehistory.mapper.GameHistoryMapper;
+import chess.feature.gamehistory.model.GameHistorySchema;
 import chess.feature.gamehistory.repository.GameHistoryRepository;
 import chess.feature.gamehistory.service.GameHistoryPersister;
 import chess.feature.gamehistory.service.GameHistoryService;
@@ -120,7 +121,7 @@ class GameHistoryPersistenceFlowTest {
         assertNull(saved.getClocksMs());
         assertEquals(session.getCreatedAt(), saved.getStartedAt());
         assertEquals(session.getEndedAt(), saved.getEndedAt());
-        assertEquals(1, saved.getSchemaVersion());
+        assertEquals(GameHistorySchema.CURRENT_VERSION, saved.getSchemaVersion());
         assertEquals(0, persister.pendingCount());
     }
 

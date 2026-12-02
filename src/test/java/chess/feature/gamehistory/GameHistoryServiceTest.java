@@ -7,6 +7,7 @@ import chess.exception.ErrorCode;
 import chess.feature.gamehistory.dto.GameHistoryDto;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.mapper.GameHistoryMapper;
+import chess.feature.gamehistory.model.GameHistorySchema;
 import chess.feature.gamehistory.model.GameOutcome;
 import chess.feature.gamehistory.repository.GameHistoryRepository;
 import chess.feature.gamehistory.service.GameHistoryService;
@@ -343,7 +344,7 @@ class GameHistoryServiceTest {
     ) {
         return GameHistory.builder()
                 .gameId(gameId)
-                .schemaVersion(1)
+                .schemaVersion(GameHistorySchema.CURRENT_VERSION)
                 .whitePlayerId("white-player")
                 .blackPlayerId("black-player")
                 .playerIds(List.of("white-player", "black-player"))

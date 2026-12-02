@@ -10,6 +10,7 @@ import chess.feature.analysis.dto.GameReplayDto;
 import chess.feature.analysis.service.GameAnalysisService;
 import chess.feature.game.dto.request.MoveRequest;
 import chess.feature.gamehistory.entity.GameHistory;
+import chess.feature.gamehistory.model.GameHistorySchema;
 import chess.feature.gamehistory.service.GameHistoryService;
 import chess.feature.user.dto.PlayerSummary;
 import chess.feature.user.service.UserService;
@@ -352,7 +353,7 @@ class GameAnalysisServiceTest {
     ) {
         return GameHistory.builder()
                 .gameId(gameId)
-                .schemaVersion(1)
+                .schemaVersion(GameHistorySchema.CURRENT_VERSION)
                 .whitePlayerId(WHITE_ID)
                 .blackPlayerId(BLACK_ID)
                 .playerIds(List.of(WHITE_ID, BLACK_ID))

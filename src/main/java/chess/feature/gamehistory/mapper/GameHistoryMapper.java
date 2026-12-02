@@ -16,7 +16,6 @@ public class GameHistoryMapper {
     public GameHistory toHistory(GameSession gameSession) {
         return GameHistory.builder()
                 .gameId(gameSession.getGameId())
-                .schemaVersion(1)
                 .whitePlayerId(gameSession.getWhitePlayerId())
                 .blackPlayerId(gameSession.getBlackPlayerId())
                 .playerIds(List.of(gameSession.getWhitePlayerId(), gameSession.getBlackPlayerId()))
