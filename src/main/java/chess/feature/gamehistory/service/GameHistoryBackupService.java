@@ -2,58 +2,45 @@ package chess.feature.gamehistory.service;
 
 import chess.feature.gamehistory.entity.GameHistory;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
-import java.util.Map;
+import java.time.Duration;
 
-@Service
 @RequiredArgsConstructor
+@Service
 public class GameHistoryBackupService {
-
-    private static final String BACKUP_HASH_KEY = "game_history:backups";
+    private static final String KEY_PREFIX = "game_history:backup:";
 
     private final RedisTemplate<String, GameHistory> redisTemplate;
+
+    @Value("${app.game.backup.ttl:12h}")
+    private Duration backupTtl;
 
     public void save(GameHistory history) {
         if (history == null) {
             throw new IllegalArgumentException("Game history must not be null.");
         }
 
-        String gameId = requireGameId(history.getGameId());
+        String key = buildKey(history.getGameId());
 
-        redisTemplate.<String, GameHistory>opsForHash().put(BACKUP_HASH_KEY, gameId, history);
+        redisTemplate.opsForValue().set(key, history, backupTtl);
     }
 
     public GameHistory findByGameId(String gameId) {
-        requireGameId(gameId);
-
-        return redisTemplate.<String, GameHistory>opsForHash().get(BACKUP_HASH_KEY, gameId);
-    }
-
-    public List<GameHistory> findAll() {
-        Map<String, GameHistory> backups =
-                redisTemplate.<String, GameHistory>opsForHash().entries(BACKUP_HASH_KEY);
-
-        if (backups.isEmpty()) {
-            return List.of();
-        }
-
-        return List.copyOf(backups.values());
+        return redisTemplate.opsForValue().get(buildKey(gameId));
     }
 
     public void deleteByGameId(String gameId) {
-        requireGameId(gameId);
-
-        redisTemplate.<String, GameHistory>opsForHash().delete(BACKUP_HASH_KEY, gameId);
+        redisTemplate.delete(buildKey(gameId));
     }
 
-    private String requireGameId(String gameId) {
+    private String buildKey(String gameId) {
         if (gameId == null || gameId.isBlank()) {
             throw new IllegalArgumentException("Game ID must not be blank.");
         }
 
-        return gameId;
+        return KEY_PREFIX + gameId;
     }
 }

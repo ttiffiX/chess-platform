@@ -47,5 +47,7 @@ app:
   game:
     finished-grace-seconds: 300
     failed-keep-seconds: 3600
+    backup:
+      ttl: 12h
     sweep-tick-ms: 5000
     retry-tick-ms: 1000
