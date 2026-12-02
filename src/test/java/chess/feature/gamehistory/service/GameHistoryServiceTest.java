@@ -1,4 +1,4 @@
-package chess.feature.gamehistory;
+package chess.feature.gamehistory.service;
 
 import chess.engine.model.game.GameStatus;
 import chess.engine.model.piece.Color;
@@ -10,7 +10,6 @@ import chess.feature.gamehistory.mapper.GameHistoryMapper;
 import chess.feature.gamehistory.model.GameHistorySchema;
 import chess.feature.gamehistory.model.GameOutcome;
 import chess.feature.gamehistory.repository.GameHistoryRepository;
-import chess.feature.gamehistory.service.GameHistoryService;
 import chess.feature.matchmaking.enums.MatchmakingTimeControlPreset;
 import chess.feature.user.dto.PlayerSummary;
 import chess.feature.user.service.UserService;

@@ -1,4 +1,4 @@
-package chess.feature.gamehistory;
+package chess.feature.gamehistory.service;
 
 import chess.engine.model.Move;
 import chess.engine.model.Position;
@@ -12,8 +12,6 @@ import chess.feature.gamehistory.event.GameHistoryListener;
 import chess.feature.gamehistory.mapper.GameHistoryMapper;
 import chess.feature.gamehistory.model.GameHistorySchema;
 import chess.feature.gamehistory.repository.GameHistoryRepository;
-import chess.feature.gamehistory.service.GameHistoryPersister;
-import chess.feature.gamehistory.service.GameHistoryService;
 import chess.feature.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -225,11 +223,17 @@ class GameHistoryPersistenceFlowTest {
         }
 
         @Bean
+        GameHistoryBackupWorker gameHistoryBackupWorker() {
+            return mock(GameHistoryBackupWorker.class);
+        }
+
+        @Bean
         GameHistoryListener gameHistoryListener(
                 GameHistoryMapper mapper,
+                GameHistoryBackupWorker backupWorker,
                 GameHistoryPersister persister
         ) {
-            return new GameHistoryListener(mapper, persister);
+            return new GameHistoryListener(mapper, persister, backupWorker);
         }
     }
 }

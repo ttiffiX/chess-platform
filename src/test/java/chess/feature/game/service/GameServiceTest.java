@@ -9,8 +9,8 @@ import chess.feature.game.dto.response.GameEventResponse;
 import chess.feature.game.dto.response.GameResponse;
 import chess.feature.game.dto.response.GameUpdateResponse;
 import chess.feature.game.event.GameFinishedEvent;
+import chess.feature.game.event.GameSnapshotRequestedEvent;
 import chess.feature.game.model.Record;
-import chess.feature.game.service.GameService;
 import chess.feature.game.session.ChessClock;
 import chess.feature.game.session.GameSession;
 import org.junit.jupiter.api.BeforeEach;
@@ -123,6 +123,8 @@ class GameServiceTest {
         assertTrue(clockOf(session).isRunning());
         assertEquals(session.getGame().getCurrentTurn(), clockOf(session).getActiveColor());
         assertNotNull(session.getTurnStartedAt());
+
+        verify(eventPublisher).publishEvent(any(GameSnapshotRequestedEvent.class));
     }
 
     @Test
@@ -273,6 +275,8 @@ class GameServiceTest {
         assertEquals(Color.BLACK, session.getGame().getCurrentTurn());
         assertEquals(Color.BLACK, clockOf(session).getActiveColor());
         assertTrue(clockOf(session).isRunning());
+        verify(eventPublisher, times(2))
+                .publishEvent(any(GameSnapshotRequestedEvent.class));
     }
 
     @Test
