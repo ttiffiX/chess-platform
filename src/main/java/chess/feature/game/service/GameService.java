@@ -12,6 +12,7 @@ import chess.exception.AppException;
 import chess.exception.ErrorCode;
 import chess.feature.game.dto.response.GameUpdateResponse;
 import chess.feature.game.event.GameFinishedEvent;
+import chess.feature.game.event.GameSnapshotRequestedEvent;
 import chess.feature.game.model.TimeControl;
 import chess.feature.game.session.GameSession;
 import lombok.RequiredArgsConstructor;
@@ -75,6 +76,8 @@ public class GameService {
             activeGameByPlayer.put(player2Id, gameId);
         }
 
+        session.runLocked(() -> eventPublisher.publishEvent(new GameSnapshotRequestedEvent(session)));
+
         log.info(
                 "Game created gameId={} baseSeconds={} incrementSeconds={}",
                 session.getGameId(),
@@ -124,6 +127,8 @@ public class GameService {
 
             if (session.finalizeGameIfOver(nextTurnStartedAt)) {
                 onGameFinished(session);
+            } else {
+                eventPublisher.publishEvent(new GameSnapshotRequestedEvent(session));
             }
 
             return toGameUpdateResponse(session);

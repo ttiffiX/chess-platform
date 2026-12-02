@@ -4,7 +4,6 @@ import chess.engine.model.game.GameStatus;
 import chess.engine.model.piece.Color;
 import chess.feature.gamehistory.model.GameHistorySchema;
 import chess.feature.gamehistory.model.GameInterruptionReason;
-import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import lombok.*;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
@@ -13,7 +12,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
 import java.time.Instant;
 import java.util.List;
 
-@JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
 @NoArgsConstructor
 @AllArgsConstructor
 @Getter
