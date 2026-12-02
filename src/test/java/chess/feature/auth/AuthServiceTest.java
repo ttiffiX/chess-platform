@@ -1,6 +1,6 @@
 package chess.feature.auth;
 
-import chess.common.redis.RefreshTokenService;
+import chess.feature.auth.service.RefreshTokenService;
 import chess.common.utils.CookieUtils;
 import chess.exception.AppException;
 import chess.feature.auth.dto.TokenRefreshResult;

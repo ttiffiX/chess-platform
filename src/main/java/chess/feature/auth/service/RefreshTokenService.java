@@ -1,4 +1,4 @@
-package chess.common.redis;
+package chess.feature.auth.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
