@@ -2,11 +2,11 @@ package chess.feature.gamehistory.service;
 
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.model.RetryContext;
-import com.mongodb.DuplicateKeyException;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.convert.ConversionException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mapping.MappingException;
 import org.springframework.stereotype.Component;
 
