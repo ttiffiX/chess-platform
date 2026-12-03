@@ -1,6 +1,5 @@
 package chess.feature.gamehistory.service;
 
-import chess.feature.game.session.GameSession;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.model.RetryContext;
 import jakarta.annotation.PreDestroy;
@@ -30,9 +29,9 @@ public class GameHistoryPersister {
     /**
      * Chỉ đưa việc vào hàng đợi rồi về ngay.
      */
-    public void submit(GameSession gameSession, GameHistory gameHistory) {
+    public void submit(GameHistory gameHistory) {
         Instant now = Instant.now();
-        RetryContext first = new RetryContext(gameSession, gameHistory, 0, now, now);
+        RetryContext first = new RetryContext(gameHistory, 0, now, now);
         try {
             executor.execute(() -> attempt(first));
         } catch (RejectedExecutionException e) {
@@ -66,7 +65,6 @@ public class GameHistoryPersister {
         String id = context.gameHistory().getGameId();
         try {
             historyService.saveGameHistory(context.gameHistory());
-            context.gameSession().markSaved();
             retryMap.remove(id);
 
             log.info(
@@ -83,7 +81,6 @@ public class GameHistoryPersister {
             boolean giveUp = isPermanent(e) || attempts >= MAX_ATTEMPTS
                     || Duration.between(context.firstAt(), now).compareTo(MAX_AGE) > 0;
             if (giveUp) {
-                context.gameSession().markFailed();
                 retryMap.remove(id);
 
                 log.error(
@@ -97,7 +94,7 @@ public class GameHistoryPersister {
 
                 return;
             }
-            retryMap.put(id, new RetryContext(context.gameSession(), context.gameHistory(), attempts, context.firstAt(),
+            retryMap.put(id, new RetryContext(context.gameHistory(), attempts, context.firstAt(),
                     now.plusMillis(backoffMs(attempts))));
             log.warn("Save game history failed id={} attempt={}", id, attempts, e);
         }

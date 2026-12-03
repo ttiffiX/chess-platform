@@ -36,9 +36,6 @@ public class GameService {
     @Value("${app.game.finished-grace-seconds:300}")
     private long finishedGraceSeconds;
 
-    @Value("${app.game.failed-keep-seconds:3600}")
-    private long failedKeepSeconds;
-
     private final Map<String, GameSession> activeGames = new ConcurrentHashMap<>();
 
     private final Object playerGameLock = new Object();
@@ -339,11 +336,7 @@ public class GameService {
     private boolean shouldEvict(GameSession session, Instant now) {
         Instant endedAt = session.getEndedAt();
         if (endedAt == null) return false;                       // ván chưa kết thúc
-        return switch (session.getPersistState()) {
-            case SAVED -> now.isAfter(endedAt.plusSeconds(finishedGraceSeconds));
-            case FAILED -> now.isAfter(endedAt.plusSeconds(failedKeepSeconds));
-            case NOT_STARTED, PENDING -> false;                  // chưa lưu: không bao giờ xóa
-        };
+        return now.isAfter(endedAt.plusSeconds(finishedGraceSeconds));
     }
 
     private void validateCreateGameRequest(CreateGameRequest request) {

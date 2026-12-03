@@ -22,12 +22,10 @@ public class GameHistoryListener {
     @EventListener   // mặc định đồng bộ, chạy trong khóa session. Không thêm @Async
     public void onGameFinished(GameFinishedEvent event) {
         GameSession session = event.gameSession();
-        if (!session.beginPersist()) return;
         try {
             backupWorker.submit(mapper.toHistory(session), session.getStateVersion());   // backup trước, để còn có dữ liệu cho việc retry
-            persister.submit(session, mapper.toHistory(session));
+            persister.submit(mapper.toHistory(session));
         } catch (Exception e) {
-            session.markFailed();    // lỗi ở đây không được phá luồng kết thúc ván
             log.error("Cannot prepare history for game {}", session.getGameId(), e);
         }
     }

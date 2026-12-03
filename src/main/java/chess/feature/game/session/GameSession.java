@@ -2,7 +2,6 @@ package chess.feature.game.session;
 
 import chess.engine.model.game.Game;
 import chess.engine.model.piece.Color;
-import chess.feature.game.model.PersistState;
 import chess.feature.game.model.Record;
 import chess.feature.game.model.TimeControl;
 import lombok.AccessLevel;
@@ -30,8 +29,6 @@ public class GameSession {
     private Color drawOfferedBy;
 
     private long stateVersion; // Phiên bản trạng thái của game session, dùng để đồng bộ trạng thái giữa server và client.
-    private volatile PersistState persistState = PersistState.NOT_STARTED; // volatile để đảm bảo tính nhất quán khi truy cập từ nhiều luồng.
-
     private final Instant createdAt;
     private Instant endedAt;
 
@@ -182,23 +179,5 @@ public class GameSession {
 
     public int getPlyCount() {
         return history.size() - 1; // history[0] là trạng thái ban đầu, không tính vào ply count
-    }
-
-    public boolean beginPersist() {
-        if (persistState != PersistState.NOT_STARTED) return false;
-        persistState = PersistState.PENDING;
-        return true;
-    }
-
-    public void markSaved() {
-        persistState = PersistState.SAVED;
-    }
-
-    public void markFailed() {
-        persistState = PersistState.FAILED;
-    }
-
-    public boolean isSaved() {
-        return persistState == PersistState.SAVED;
     }
 }
