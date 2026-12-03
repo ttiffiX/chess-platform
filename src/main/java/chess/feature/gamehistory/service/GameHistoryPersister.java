@@ -2,6 +2,7 @@ package chess.feature.gamehistory.service;
 
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.model.RetryContext;
+import com.mongodb.DuplicateKeyException;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -103,7 +104,8 @@ public class GameHistoryPersister {
     private boolean isPermanent(Exception e) {   // chỉ liệt kê lỗi chắc chắn thử lại vô ích, bổ sung dần
         return e instanceof IllegalArgumentException
                 || e instanceof MappingException
-                || e instanceof ConversionException;
+                || e instanceof ConversionException
+                || e instanceof DuplicateKeyException;
     }
 
     private long backoffMs(int attempts) {   // 1s, 2s, 4s… trần 60s, cộng jitter
