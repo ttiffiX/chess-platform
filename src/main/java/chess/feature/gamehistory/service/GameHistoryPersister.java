@@ -121,10 +121,35 @@ public class GameHistoryPersister {
     void shutdown() {
         executor.shutdown();
         try {
-            executor.awaitTermination(10, TimeUnit.SECONDS);
+            if (executor.awaitTermination(10, TimeUnit.SECONDS)) {
+                log.info(
+                        "Game history persister stopped gracefully. pendingRetries={}",
+                        retryMap.size()
+                );
+                return;
+            }
+
+            int queuedTasks = executor.shutdownNow().size();
+
+            log.warn(
+                    "Game history persister shutdown timed out. " +
+                            "Interrupted running tasks and cancelled queued tasks. " +
+                            "queuedTasks={} pendingRetries={}",
+                    queuedTasks,
+                    retryMap.size()
+            );
         } catch (InterruptedException e) {
+            int queuedTasks = executor.shutdownNow().size();
+
+            log.warn(
+                    "Game history persister shutdown interrupted. " +
+                            "queuedTasks={} pendingRetries={}",
+                    queuedTasks,
+                    retryMap.size(),
+                    e
+            );
+
             Thread.currentThread().interrupt();
         }
-        retryMap.values().forEach(this::attempt);   // thử lần cuối trước khi tắt
     }
 }
