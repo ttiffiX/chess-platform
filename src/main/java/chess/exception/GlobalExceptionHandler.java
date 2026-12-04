@@ -109,11 +109,14 @@ public class GlobalExceptionHandler {
             RedisConnectionFailureException ex,
             HttpServletRequest request
     ) {
-        log.error(
-                "Redis connection failed method={} uri={}",
+        Throwable rootCause = ex.getMostSpecificCause();
+
+        log.warn(
+                "Redis unavailable: method={} uri={} cause={} message={}",
                 request.getMethod(),
                 request.getRequestURI(),
-                ex
+                rootCause.getClass().getSimpleName(),
+                rootCause.getMessage()
         );
 
         ErrorCode errorCode = ErrorCode.SERVICE_UNAVAILABLE;
