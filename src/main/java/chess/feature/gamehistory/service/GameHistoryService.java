@@ -5,6 +5,7 @@ import chess.exception.AppException;
 import chess.exception.ErrorCode;
 import chess.feature.gamehistory.dto.GameHistoryDto;
 import chess.feature.gamehistory.entity.GameHistory;
+import chess.feature.gamehistory.model.GameInterruptionReason;
 import chess.feature.gamehistory.model.GameOutcome;
 import chess.feature.gamehistory.mapper.GameHistoryMapper;
 import chess.feature.gamehistory.repository.GameHistoryRepository;
@@ -19,6 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -44,11 +46,20 @@ public class GameHistoryService {
             gameHistoryRepository.insert(gameHistory);
             log.info("Game history inserted gameId={}", gameHistory.getGameId());
         } catch (DuplicateKeyException e) {
-            log.warn(
-                    "Game history already exists gameId={}",
-                    gameHistory.getGameId(),
-                    e
-            );
+            Optional<GameHistory> existing =
+                    gameHistoryRepository.findById(gameHistory.getGameId());
+
+            if (existing.isPresent()) {
+                if (!isSameHistory(existing.get(), gameHistory)) {
+                    log.warn(
+                            "Game history already exists with different data. " +
+                                    "Keeping MongoDB record. gameId={}",
+                            gameHistory.getGameId()
+                    );
+                }
+
+                return;
+            }
 
             throw e;
         }
@@ -104,7 +115,8 @@ public class GameHistoryService {
 
             GameOutcome outcome = resolveOutcome(
                     history.getWinner(),
-                    playerColor
+                    playerColor,
+                    history.getInterruptionReason()
             );
 
             return gameHistoryMapper.toGameHistoryDto(
@@ -119,6 +131,33 @@ public class GameHistoryService {
     public GameHistory getPlayerGame(String gameId, String playerId) {
         return gameHistoryRepository.findByGameIdAndPlayerIdsContaining(gameId, playerId)
                 .orElseThrow(() -> new AppException(ErrorCode.GAME_NOT_FOUND, "Game not found: " + gameId));
+    }
+
+    private boolean isSameHistory(GameHistory a, GameHistory b) {
+        return Objects.equals(a.getGameId(), b.getGameId())
+                && a.getSchemaVersion() == b.getSchemaVersion()
+                && Objects.equals(a.getWhitePlayerId(), b.getWhitePlayerId())
+                && Objects.equals(a.getBlackPlayerId(), b.getBlackPlayerId())
+                && Objects.equals(a.getPlayerIds(), b.getPlayerIds())
+                && a.getStatus() == b.getStatus()
+                && a.getInterruptionReason() == b.getInterruptionReason()
+                && a.getWinner() == b.getWinner()
+                && a.getBaseSeconds() == b.getBaseSeconds()
+                && a.getIncrementSeconds() == b.getIncrementSeconds()
+                && Objects.equals(a.getMoves(), b.getMoves())
+                && a.getPlyCount() == b.getPlyCount()
+                && Arrays.equals(a.getClocksMs(), b.getClocksMs())
+                && sameInstant(a.getStartedAt(), b.getStartedAt())
+                && sameInstant(a.getEndedAt(), b.getEndedAt());
+    }
+
+    private boolean sameInstant(Instant a, Instant b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+
+        // MongoDB BSON Date chỉ lưu độ chính xác đến milliseconds.
+        return a.toEpochMilli() == b.toEpochMilli();
     }
 
     private String resolveOpponentId(
@@ -155,8 +194,13 @@ public class GameHistoryService {
 
     private GameOutcome resolveOutcome(
             Color winner,
-            Color playerColor
+            Color playerColor,
+            GameInterruptionReason interruptionReason
     ) {
+        if (interruptionReason != null) {
+            return null;
+        }
+
         if (winner == null) {
             return DRAW;
         }
