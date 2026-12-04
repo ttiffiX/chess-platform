@@ -51,6 +51,7 @@ app:
     backup:
       ttl: 24h
       persisted-ttl: 15m
+      give-up-ttl: 7d
     sweep-tick-ms: 5000
     retry-tick-ms: 1000
     recovery-tick-ms: 60000

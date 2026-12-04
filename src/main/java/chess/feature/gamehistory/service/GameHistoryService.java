@@ -19,7 +19,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
-import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -45,18 +44,8 @@ public class GameHistoryService {
             gameHistoryRepository.insert(gameHistory);
             log.info("Game history inserted gameId={}", gameHistory.getGameId());
         } catch (DuplicateKeyException e) {
-            Optional<GameHistory> existing = gameHistoryRepository.findById(gameHistory.getGameId());
-
-            if (existing.isPresent() && isSameHistory(existing.get(), gameHistory)) {
-                log.info(
-                        "Game history already exists, treating as success gameId={}",
-                        gameHistory.getGameId()
-                );
-                return;
-            }
-
-            log.error(
-                    "Conflicting game history detected gameId={}",
+            log.warn(
+                    "Game history already exists gameId={}",
                     gameHistory.getGameId(),
                     e
             );
@@ -130,33 +119,6 @@ public class GameHistoryService {
     public GameHistory getPlayerGame(String gameId, String playerId) {
         return gameHistoryRepository.findByGameIdAndPlayerIdsContaining(gameId, playerId)
                 .orElseThrow(() -> new AppException(ErrorCode.GAME_NOT_FOUND, "Game not found: " + gameId));
-    }
-
-    private boolean isSameHistory(GameHistory a, GameHistory b) {
-        return Objects.equals(a.getGameId(), b.getGameId())
-                && a.getSchemaVersion() == b.getSchemaVersion()
-                && Objects.equals(a.getWhitePlayerId(), b.getWhitePlayerId())
-                && Objects.equals(a.getBlackPlayerId(), b.getBlackPlayerId())
-                && Objects.equals(a.getPlayerIds(), b.getPlayerIds())
-                && a.getStatus() == b.getStatus()
-                && a.getInterruptionReason() == b.getInterruptionReason()
-                && a.getWinner() == b.getWinner()
-                && a.getBaseSeconds() == b.getBaseSeconds()
-                && a.getIncrementSeconds() == b.getIncrementSeconds()
-                && Objects.equals(a.getMoves(), b.getMoves())
-                && a.getPlyCount() == b.getPlyCount()
-                && Arrays.equals(a.getClocksMs(), b.getClocksMs())
-                && sameInstant(a.getStartedAt(), b.getStartedAt())
-                && sameInstant(a.getEndedAt(), b.getEndedAt());
-    }
-
-    private boolean sameInstant(Instant a, Instant b) {
-        if (a == null || b == null) {
-            return a == b;
-        }
-
-        // MongoDB BSON Date chỉ lưu độ chính xác đến milliseconds.
-        return a.toEpochMilli() == b.toEpochMilli();
     }
 
     private String resolveOpponentId(

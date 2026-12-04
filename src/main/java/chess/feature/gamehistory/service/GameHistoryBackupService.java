@@ -1,6 +1,7 @@
 package chess.feature.gamehistory.service;
 
 import chess.feature.gamehistory.entity.GameHistory;
+import chess.feature.gamehistory.model.PersistenceState;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,6 +14,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 
 @RequiredArgsConstructor
@@ -22,7 +24,7 @@ public class GameHistoryBackupService {
     private static final String KEY_PREFIX = "game:backup:";
     private static final String PAYLOAD_FIELD = "payload";
     private static final String BOOT_ID_FIELD = "bootId";
-    private static final String PERSISTED_FIELD = "persisted";
+    private static final String PERSISTENCE_STATE_FIELD = "persistenceState";
 
     private final StringRedisTemplate redisTemplate;
     private final JsonMapper jsonMapper;
@@ -33,13 +35,18 @@ public class GameHistoryBackupService {
     @Value("${app.game.backup.persisted-ttl:30m}")
     private Duration persistedTtl;
 
-    // Một UUID mới cho mỗi lần BE khởi động.
+    @Value("${app.game.backup.give-up-ttl:7d}")
+    private Duration giveUpTtl;
+
+    // UUID mới cho mỗi lần BE khởi động.
     @Getter
     private final String currentBootId = UUID.randomUUID().toString();
 
     private static final DefaultRedisScript<Long> SAVE_SCRIPT =
             new DefaultRedisScript<>("""
-                    if redis.call('HGET', KEYS[1], 'persisted') == '1' then
+                    local state = redis.call('HGET', KEYS[1], 'persistenceState')
+
+                    if state == ARGV[6] or state == ARGV[7] then
                         return 0
                     end
                     
@@ -62,8 +69,17 @@ public class GameHistoryBackupService {
                             KEYS[1],
                             'stateVersion', incoming,
                             'payload', ARGV[2],
-                            'bootId', ARGV[3]
+                            'bootId', ARGV[3],
+                            'persistenceState', ARGV[5]
                         )
+                    
+                        redis.call(
+                            'HDEL',
+                            KEYS[1],
+                            'failureReason',
+                            'failedAt'
+                        )
+
                         redis.call('PEXPIRE', KEYS[1], ARGV[4])
                         return 1
                     end
@@ -73,15 +89,48 @@ public class GameHistoryBackupService {
 
     private static final DefaultRedisScript<Long> MARK_PERSISTED_SCRIPT =
             new DefaultRedisScript<>("""
-                    redis.call('HSET', KEYS[1], 'persisted', '1')
+                    redis.call(
+                        'HSET',
+                        KEYS[1],
+                        'persistenceState',
+                        ARGV[1]
+                    )
+
                     redis.call(
                         'HDEL',
                         KEYS[1],
                         'payload',
                         'stateVersion',
-                        'bootId'
+                        'bootId',
+                        'failureReason',
+                        'failedAt'
                     )
-                    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+
+                    redis.call('PEXPIRE', KEYS[1], ARGV[2])
+                    return 1
+                    """, Long.class);
+
+    private static final DefaultRedisScript<Long> MARK_GIVE_UP_SCRIPT =
+            new DefaultRedisScript<>("""
+                    if redis.call('EXISTS', KEYS[1]) == 0 then
+                        return 0
+                    end
+
+                    local state = redis.call('HGET', KEYS[1], 'persistenceState')
+
+                    if state == ARGV[1] or state == ARGV[2] then
+                        return 0
+                    end
+
+                    redis.call(
+                        'HSET',
+                        KEYS[1],
+                        'persistenceState', ARGV[2],
+                        'failureReason', ARGV[3],
+                        'failedAt', ARGV[4]
+                    )
+
+                    redis.call('PEXPIRE', KEYS[1], ARGV[5])
                     return 1
                     """, Long.class);
 
@@ -105,7 +154,10 @@ public class GameHistoryBackupService {
                 Long.toString(stateVersion),
                 jsonMapper.writeValueAsString(history),
                 currentBootId,
-                Long.toString(ttlMillis)
+                Long.toString(ttlMillis),
+                PersistenceState.PENDING.name(),
+                PersistenceState.PERSISTED.name(),
+                PersistenceState.GIVE_UP.name()
         );
 
         return Long.valueOf(1L).equals(result);
@@ -140,9 +192,13 @@ public class GameHistoryBackupService {
             return null;
         }
 
-        boolean persisted = "1".equals(
-                Objects.toString(entries.get(PERSISTED_FIELD), null)
+        String stateValue = Objects.toString(
+                entries.get(PERSISTENCE_STATE_FIELD),
+                PersistenceState.PENDING.name()
         );
+
+        PersistenceState state =
+                PersistenceState.valueOf(stateValue);
 
         String bootId = Objects.toString(
                 entries.get(BOOT_ID_FIELD),
@@ -150,9 +206,8 @@ public class GameHistoryBackupService {
         );
 
         Object payload = entries.get(PAYLOAD_FIELD);
-
-        if (persisted || payload == null) {
-            return new BackupSnapshot(null, bootId, persisted);
+        if (state != PersistenceState.PENDING || payload == null) {
+            return new BackupSnapshot(null, bootId, state);
         }
 
         try {
@@ -161,7 +216,7 @@ public class GameHistoryBackupService {
                     GameHistory.class
             );
 
-            return new BackupSnapshot(history, bootId, false);
+            return new BackupSnapshot(history, bootId, state);
 
         } catch (JacksonException e) {
             throw new IllegalStateException(
@@ -172,14 +227,31 @@ public class GameHistoryBackupService {
     }
 
     /**
-     * Xóa payload nhưng giữ tombstone để ngăn snapshot async cũ
-     * tạo lại backup sau khi MongoDB đã lưu thành công.
+     * Mongo đã lưu thành công:
+     * Xóa payload và giữ tombstone để chặn snapshot async cũ.
      */
     public void markPersisted(String gameId) {
         redisTemplate.execute(
                 MARK_PERSISTED_SCRIPT,
                 List.of(buildKey(gameId)),
+                PersistenceState.PERSISTED.name(),
                 Long.toString(persistedTtl.toMillis())
+        );
+    }
+
+    /**
+     * Đã give up:
+     * Giữ payload để có thể khôi phục thủ công sau này.
+     */
+    public void markGiveUp(String gameId, String reason) {
+        redisTemplate.execute(
+                MARK_GIVE_UP_SCRIPT,
+                List.of(buildKey(gameId)),
+                PersistenceState.PERSISTED.name(),
+                PersistenceState.GIVE_UP.name(),
+                reason,
+                Instant.now().toString(),
+                Long.toString(giveUpTtl.toMillis())
         );
     }
 
@@ -194,7 +266,7 @@ public class GameHistoryBackupService {
     public record BackupSnapshot(
             GameHistory history,
             String bootId,
-            boolean persisted
+            PersistenceState state
     ) {
     }
 }

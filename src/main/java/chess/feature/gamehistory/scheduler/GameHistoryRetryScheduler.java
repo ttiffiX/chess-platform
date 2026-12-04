@@ -3,16 +3,19 @@ package chess.feature.gamehistory.scheduler;
 import chess.engine.model.game.GameStatus;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.model.GameInterruptionReason;
+import chess.feature.gamehistory.model.PersistenceState;
 import chess.feature.gamehistory.service.GameHistoryBackupService;
 import chess.feature.gamehistory.service.GameHistoryPersister;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Component
@@ -20,6 +23,8 @@ import java.util.Objects;
 public class GameHistoryRetryScheduler {
     private final GameHistoryPersister persister;
     private final GameHistoryBackupService backupService;
+
+    private final AtomicBoolean redisErrorLogged = new AtomicBoolean(false);
 
     @Scheduled(fixedDelayString = "${app.game.retry-tick-ms:5000}")
     public void retryMongo() {
@@ -39,7 +44,7 @@ public class GameHistoryRetryScheduler {
         try {
             gameIds = backupService.findBackupGameIds();
         } catch (Exception e) {
-            log.error("Cannot scan Redis game history backups", e);
+            logRedisErrorOnce(e);
             return;
         }
 
@@ -51,7 +56,7 @@ public class GameHistoryRetryScheduler {
                 GameHistoryBackupService.BackupSnapshot snapshot =
                         backupService.findBackup(gameId);
 
-                if (snapshot == null || snapshot.persisted()) {
+                if (snapshot == null || snapshot.state() != PersistenceState.PENDING) {
                     continue;
                 }
 
@@ -78,7 +83,7 @@ public class GameHistoryRetryScheduler {
                 if (oldBoot && inProgress) {
                     history = history.toBuilder()
                             .interruptionReason(
-                                   GameInterruptionReason.SERVER_INTERRUPTED
+                                    GameInterruptionReason.SERVER_INTERRUPTED
                             )
                             .winner(null)
                             .endedAt(Instant.now())
@@ -87,6 +92,11 @@ public class GameHistoryRetryScheduler {
 
                 persister.submit(history);
                 submitted++;
+
+            } catch (DataAccessException e) {
+                // Redis mất kết nối giữa lúc đang đọc các backup.
+                logRedisErrorOnce(e);
+                return;
 
             } catch (Exception e) {
                 log.error(
@@ -97,10 +107,21 @@ public class GameHistoryRetryScheduler {
             }
         }
 
+        redisErrorLogged.set(false);
+
         if (submitted > 0) {
             log.debug(
                     "Submitted {} game history backups for MongoDB persistence",
                     submitted
+            );
+        }
+    }
+
+    private void logRedisErrorOnce(Exception e) {
+        if (redisErrorLogged.compareAndSet(false, true)) {
+            log.warn(
+                    "Redis unavailable. Skipping game history recovery tick.",
+                    e
             );
         }
     }

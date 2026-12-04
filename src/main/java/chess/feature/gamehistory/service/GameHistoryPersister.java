@@ -86,11 +86,11 @@ public class GameHistoryPersister {
             retryMap.remove(id);
             try {
                 backupService.markPersisted(id);
-            } catch (Exception e) {
+            } catch (Exception redisException) {
                 log.warn(
-                        "Redis cleanup failed gameId={}",
+                        "Failed to mark game history as PERSISTED in Redis gameId={}",
                         id,
-                        e
+                        redisException
                 );
             }
 
@@ -111,6 +111,20 @@ public class GameHistoryPersister {
                     || Duration.between(context.firstAt(), now).compareTo(MAX_AGE) > 0;
             if (giveUp) {
                 retryMap.remove(id);
+
+                try {
+                    backupService.markGiveUp(
+                            id,
+                            e.getClass().getSimpleName()
+                    );
+                } catch (Exception redisException) {
+                    log.warn(
+                            "Failed to mark game history as GIVE_UP in Redis gameId={}",
+                            id,
+                            redisException
+                    );
+                }
+
                 pendingGameIds.remove(id);
 
                 log.error(
