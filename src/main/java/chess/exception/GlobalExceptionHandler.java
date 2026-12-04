@@ -3,6 +3,7 @@ package chess.exception;
 import chess.common.dto.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -101,6 +102,28 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(ErrorCode.INVALID_INPUT.getHttpStatus())
                 .body(ApiResponse.error(ErrorCode.INVALID_INPUT.getNumericCode(), "Malformed JSON or invalid input"));
+    }
+
+    @ExceptionHandler(RedisConnectionFailureException.class)
+    public ResponseEntity<ApiResponse<Void>> handleRedisConnectionFailure(
+            RedisConnectionFailureException ex,
+            HttpServletRequest request
+    ) {
+        log.error(
+                "Redis connection failed method={} uri={}",
+                request.getMethod(),
+                request.getRequestURI(),
+                ex
+        );
+
+        ErrorCode errorCode = ErrorCode.SERVICE_UNAVAILABLE;
+
+        return ResponseEntity
+                .status(errorCode.getHttpStatus())
+                .body(ApiResponse.error(
+                        errorCode.getNumericCode(),
+                        "A required service is temporarily unavailable. Please try again later."
+                ));
     }
 
     @ExceptionHandler(Exception.class)

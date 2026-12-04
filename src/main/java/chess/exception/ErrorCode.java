@@ -30,7 +30,8 @@ public enum ErrorCode {
     GAME_NOT_FOUND(4007, HttpStatus.NOT_FOUND),
 
     // System Errors (Dải 5000)
-    INTERNAL_SERVER_ERROR(5000, HttpStatus.INTERNAL_SERVER_ERROR);
+    INTERNAL_SERVER_ERROR(5000, HttpStatus.INTERNAL_SERVER_ERROR),
+    SERVICE_UNAVAILABLE(5003, HttpStatus.SERVICE_UNAVAILABLE);
 
     private final int numericCode;
     private final HttpStatus httpStatus;
