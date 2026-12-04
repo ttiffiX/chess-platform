@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.*;
 
 @Slf4j
@@ -22,6 +23,7 @@ public class GameHistoryPersister {
     private static final int MAX_ATTEMPTS = 8;
     private static final Duration MAX_AGE = Duration.ofMinutes(30);
     private static final long BASE_MS = 1_000, MAX_MS = 60_000;
+    private final Set<String> pendingGameIds = ConcurrentHashMap.newKeySet();
 
     private final GameHistoryService historyService;
     private final Map<String, RetryContext> retryMap = new ConcurrentHashMap<>();   // sổ chờ
@@ -31,16 +33,27 @@ public class GameHistoryPersister {
      * Chỉ đưa việc vào hàng đợi rồi về ngay.
      */
     public void submit(GameHistory gameHistory) {
+        String gameId = gameHistory.getGameId();
+
+        // Đã có task đang chờ, đang chạy hoặc đang retry.
+        if (!pendingGameIds.add(gameId)) {
+            log.debug(
+                    "Skipped duplicate game history submission gameId={}",
+                    gameId
+            );
+            return;
+        }
+
         Instant now = Instant.now();
         RetryContext first = new RetryContext(gameHistory, 0, now, now);
         try {
             executor.execute(() -> attempt(first));
         } catch (RejectedExecutionException e) {
-            retryMap.put(gameHistory.getGameId(), first);   // hàng đợi đầy: để scheduler lo, không làm hỏng nước đi cuối
+            retryMap.put(gameId, first);
 
             log.warn(
                     "Game history executor queue full; deferred gameId={}",
-                    gameHistory.getGameId()
+                    gameId
             );
         }
     }
@@ -52,11 +65,14 @@ public class GameHistoryPersister {
         Instant now = Instant.now();
         for (RetryContext context : retryMap.values()) {
             if (context.nextAt().isAfter(now)) continue;
-            if (retryMap.remove(context.gameHistory().getGameId(), context)) {   // chỉ một thread giành được
+
+            String gameId = context.gameHistory().getGameId();
+
+            if (retryMap.remove(gameId, context)) {   // chỉ một thread giành được
                 try {
                     executor.execute(() -> attempt(context));
                 } catch (RejectedExecutionException e) {
-                    retryMap.put(context.gameHistory().getGameId(), context);
+                    retryMap.putIfAbsent(gameId, context);
                 }
             }
         }
@@ -67,6 +83,7 @@ public class GameHistoryPersister {
         try {
             historyService.saveGameHistory(context.gameHistory());
             retryMap.remove(id);
+            pendingGameIds.remove(id);
 
             log.info(
                     "Game history saved gameId={} status={} plyCount={} attempts={}",
@@ -83,12 +100,12 @@ public class GameHistoryPersister {
                     || Duration.between(context.firstAt(), now).compareTo(MAX_AGE) > 0;
             if (giveUp) {
                 retryMap.remove(id);
+                pendingGameIds.remove(id);
 
                 log.error(
-                        "Game history permanently failed gameId={} status={} plyCount={} attempts={}",
+                        "Game history permanently failed gameId={} gameHistory={} attempts={}",
                         id,
-                        context.gameHistory().getStatus(),
-                        context.gameHistory().getPlyCount(),
+                        context.gameHistory(),
                         attempts,
                         e
                 );
