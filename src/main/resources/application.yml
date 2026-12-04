@@ -14,7 +14,8 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD}
-      timeout: 2000ms
+      timeout: 500ms
+      connect-timeout: 2000ms
 
   security:
     oauth2:
@@ -48,6 +49,8 @@ app:
     finished-grace-seconds: 300
     failed-keep-seconds: 3600
     backup:
-      ttl: 12h
+      ttl: 24h
+      persisted-ttl: 15m
     sweep-tick-ms: 5000
     retry-tick-ms: 1000
+    recovery-tick-ms: 60000

@@ -26,6 +26,7 @@ public class GameHistoryPersister {
     private final Set<String> pendingGameIds = ConcurrentHashMap.newKeySet();
 
     private final GameHistoryService historyService;
+    private final GameHistoryBackupService backupService;
     private final Map<String, RetryContext> retryMap = new ConcurrentHashMap<>();   // sổ chờ
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(1000));
 
@@ -83,6 +84,16 @@ public class GameHistoryPersister {
         try {
             historyService.saveGameHistory(context.gameHistory());
             retryMap.remove(id);
+            try {
+                backupService.markPersisted(id);
+            } catch (Exception e) {
+                log.warn(
+                        "Redis cleanup failed gameId={}",
+                        id,
+                        e
+                );
+            }
+
             pendingGameIds.remove(id);
 
             log.info(

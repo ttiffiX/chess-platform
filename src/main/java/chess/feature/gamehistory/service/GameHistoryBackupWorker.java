@@ -35,31 +35,33 @@ public class GameHistoryBackupWorker {
 
     public void submit(GameHistory history, long stateVersion) {
         try {
-            executor.execute(() -> {
-                try {
-                    boolean updated = backupService.save(history, stateVersion);
-
-                    if (!updated) {
-                        log.debug(
-                                "Skipped outdated game history snapshot gameId={} stateVersion={}",
-                                history.getGameId(),
-                                stateVersion
-                        );
-                    }
-                } catch (Exception e) {
-                    log.warn(
-                            "Game history backup failed gameId={} stateVersion={}",
-                            history.getGameId(),
-                            stateVersion,
-                            e
-                    );
-                }
-            });
+            executor.execute(() -> save(history, stateVersion));
         } catch (RejectedExecutionException e) {
             log.warn(
                     "Game history backup queue full, dropping snapshot gameId={} stateVersion={}",
                     history.getGameId(),
                     stateVersion
+            );
+        }
+    }
+
+    public void save(GameHistory history, long stateVersion) {
+        try {
+            boolean updated = backupService.save(history, stateVersion);
+
+            if (!updated) {
+                log.debug(
+                        "Skipped outdated game history snapshot gameId={} stateVersion={}",
+                        history.getGameId(),
+                        stateVersion
+                );
+            }
+        } catch (Exception e) {
+            log.warn(
+                    "Game history backup failed gameId={} stateVersion={}",
+                    history.getGameId(),
+                    stateVersion,
+                    e
             );
         }
     }

@@ -3,6 +3,7 @@ package chess.feature.gamehistory.event;
 import chess.feature.game.event.GameFinishedEvent;
 import chess.feature.game.event.GameSnapshotRequestedEvent;
 import chess.feature.game.session.GameSession;
+import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.mapper.GameHistoryMapper;
 import chess.feature.gamehistory.service.GameHistoryBackupWorker;
 import chess.feature.gamehistory.service.GameHistoryPersister;
@@ -22,9 +23,10 @@ public class GameHistoryListener {
     @EventListener   // mặc định đồng bộ, chạy trong khóa session. Không thêm @Async
     public void onGameFinished(GameFinishedEvent event) {
         GameSession session = event.gameSession();
+        GameHistory history = mapper.toHistory(session);
         try {
-            backupWorker.submit(mapper.toHistory(session), session.getStateVersion());   // backup trước, để còn có dữ liệu cho việc retry
-            persister.submit(mapper.toHistory(session));
+            backupWorker.save(history, session.getStateVersion());
+            persister.submit(history);
         } catch (Exception e) {
             log.error("Cannot prepare history for game {}", session.getGameId(), e);
         }
