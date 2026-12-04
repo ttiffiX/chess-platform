@@ -8,6 +8,7 @@ import chess.feature.gamehistory.dto.GameHistoryDto;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.mapper.GameHistoryMapper;
 import chess.feature.gamehistory.model.GameHistorySchema;
+import chess.feature.gamehistory.model.GameInterruptionReason;
 import chess.feature.gamehistory.model.GameOutcome;
 import chess.feature.gamehistory.repository.GameHistoryRepository;
 import chess.feature.matchmaking.enums.MatchmakingTimeControlPreset;
@@ -21,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -57,6 +59,88 @@ class GameHistoryServiceTest {
 
     @InjectMocks
     private GameHistoryService gameHistoryService;
+
+    @Nested
+    @DisplayName("saveGameHistory")
+    class SaveGameHistoryTests {
+
+        @Test
+        @DisplayName("Should insert history normally")
+        void shouldInsertHistory() {
+            GameHistory history = createHistory("game-1", "e2e4", 1, null);
+
+            when(gameHistoryRepository.insert(history)).thenReturn(history);
+
+            assertDoesNotThrow(() -> gameHistoryService.saveGameHistory(history));
+
+            verify(gameHistoryRepository).insert(history);
+            verify(gameHistoryRepository, never()).findById(any());
+        }
+
+        @Test
+        @DisplayName("Should treat identical duplicate history as success")
+        void shouldTreatIdenticalDuplicateAsSuccess() {
+            GameHistory existing = createHistory("game-1", "e2e4", 1, null);
+
+            // MongoDB chỉ lưu timestamp đến milliseconds.
+            // Khác nanoseconds nhưng vẫn phải được coi là cùng dữ liệu.
+            GameHistory incoming = existing.toBuilder()
+                    .startedAt(existing.getStartedAt().plusNanos(100_000))
+                    .endedAt(existing.getEndedAt().plusNanos(100_000))
+                    .build();
+
+            doThrow(new DuplicateKeyException("Duplicate game history"))
+                    .when(gameHistoryRepository).insert(incoming);
+
+            when(gameHistoryRepository.findById("game-1"))
+                    .thenReturn(Optional.of(existing));
+
+            assertDoesNotThrow(() -> gameHistoryService.saveGameHistory(incoming));
+
+            verify(gameHistoryRepository).insert(incoming);
+            verify(gameHistoryRepository).findById("game-1");
+        }
+
+        @Test
+        @DisplayName("Should keep MongoDB record when duplicate history has different data")
+        void shouldKeepExistingHistoryWhenDataDiffers() {
+            GameHistory existing = createHistory("game-1", "e2e4", 1, null);
+            GameHistory incoming = existing.toBuilder()
+                    .moves("d2d4")
+                    .build();
+
+            doThrow(new DuplicateKeyException("Duplicate game history"))
+                    .when(gameHistoryRepository).insert(incoming);
+
+            when(gameHistoryRepository.findById("game-1"))
+                    .thenReturn(Optional.of(existing));
+
+            assertDoesNotThrow(() -> gameHistoryService.saveGameHistory(incoming));
+
+            verify(gameHistoryRepository).insert(incoming);
+            verify(gameHistoryRepository).findById("game-1");
+        }
+
+        @Test
+        @DisplayName("Should propagate duplicate key when existing game cannot be found")
+        void shouldPropagateDuplicateWhenExistingHistoryNotFound() {
+            GameHistory history = createHistory("game-1", "e2e4", 1, null);
+
+            doThrow(new DuplicateKeyException("Duplicate game history"))
+                    .when(gameHistoryRepository).insert(history);
+
+            when(gameHistoryRepository.findById("game-1"))
+                    .thenReturn(Optional.empty());
+
+            assertThrows(
+                    DuplicateKeyException.class,
+                    () -> gameHistoryService.saveGameHistory(history)
+            );
+
+            verify(gameHistoryRepository).insert(history);
+            verify(gameHistoryRepository).findById("game-1");
+        }
+    }
 
 
     // =========================================================
@@ -284,6 +368,71 @@ class GameHistoryServiceTest {
 
             // Không có lịch sử thì không cần gọi UserService hoặc Mapper.
             verifyNoInteractions(gameHistoryMapper, userService);
+        }
+
+        @Test
+        @DisplayName("Should return null outcome for server-interrupted game")
+        void shouldReturnNullOutcomeForInterruptedGame() {
+            String playerId = "white-player";
+
+            GameHistory history = createHistory("game-1", "e2e4", 1, null)
+                    .toBuilder()
+                    .status(GameStatus.IN_PROGRESS)
+                    .winner(null)
+                    .interruptionReason(GameInterruptionReason.SERVER_INTERRUPTED)
+                    .build();
+
+            PlayerSummary opponent = new PlayerSummary(
+                    "black-player",
+                    "Opponent",
+                    null
+            );
+
+            GameHistoryDto expectedDto = new GameHistoryDto(
+                    "game-1",
+                    opponent,
+                    Color.WHITE,
+                    GameStatus.IN_PROGRESS,
+                    null,
+                    MatchmakingTimeControlPreset.BLITZ_3_2,
+                    1,
+                    STARTED_AT,
+                    ENDED_AT
+            );
+
+            Pageable pageable = PageRequest.of(
+                    0,
+                    20,
+                    Sort.by(Sort.Direction.DESC, "endedAt")
+            );
+
+            when(gameHistoryRepository.findByPlayerIdsContaining(
+                    eq(playerId),
+                    any(Pageable.class)
+            )).thenReturn(new PageImpl<>(List.of(history), pageable, 1));
+
+            when(userService.getPlayerSummaries(List.of("black-player")))
+                    .thenReturn(List.of(opponent));
+
+            when(gameHistoryMapper.toGameHistoryDto(
+                    history,
+                    opponent,
+                    Color.WHITE,
+                    null
+            )).thenReturn(expectedDto);
+
+            Page<GameHistoryDto> result =
+                    gameHistoryService.getGameHistory(playerId, 0);
+
+            assertEquals(1, result.getTotalElements());
+            assertNull(result.getContent().getFirst().outcome());
+
+            verify(gameHistoryMapper).toGameHistoryDto(
+                    history,
+                    opponent,
+                    Color.WHITE,
+                    null
+            );
         }
     }
 
