@@ -48,6 +48,7 @@ public class GameHistoryMapper {
                 playerColor,
                 history.getStatus(),
                 outcome,
+                history.getInterruptionReason(),
                 timeControlPreset,
                 history.getPlyCount(),
                 history.getStartedAt(),
