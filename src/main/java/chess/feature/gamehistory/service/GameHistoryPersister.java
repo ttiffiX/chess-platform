@@ -1,5 +1,6 @@
 package chess.feature.gamehistory.service;
 
+import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.model.RetryContext;
 import jakarta.annotation.PreDestroy;
@@ -7,7 +8,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.convert.ConversionException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.mapping.MappingException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -27,6 +30,7 @@ public class GameHistoryPersister {
 
     private final GameHistoryService historyService;
     private final GameHistoryBackupService backupService;
+    private final RedisAvailabilityLogger redisAvailabilityLogger;
     private final Map<String, RetryContext> retryMap = new ConcurrentHashMap<>();   // sổ chờ
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(1000));
 
@@ -86,12 +90,8 @@ public class GameHistoryPersister {
             retryMap.remove(id);
             try {
                 backupService.markPersisted(id);
-            } catch (Exception redisException) {
-                log.warn(
-                        "Failed to mark game history as PERSISTED in Redis gameId={}",
-                        id,
-                        redisException
-                );
+            } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
+                redisAvailabilityLogger.onUnavailable("game-history-persister", ex);
             }
 
             pendingGameIds.remove(id);
@@ -117,12 +117,8 @@ public class GameHistoryPersister {
                             id,
                             e.getClass().getSimpleName()
                     );
-                } catch (Exception redisException) {
-                    log.warn(
-                            "Failed to mark game history as GIVE_UP in Redis gameId={}",
-                            id,
-                            redisException
-                    );
+                } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
+                    redisAvailabilityLogger.onUnavailable("game-history-persister", ex);
                 }
 
                 pendingGameIds.remove(id);

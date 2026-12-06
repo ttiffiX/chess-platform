@@ -1,5 +1,6 @@
 package chess.security.oauth2;
 
+import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.feature.auth.service.RefreshTokenService;
 import chess.common.utils.CookieUtils;
 import chess.feature.user.entity.User;
@@ -11,6 +12,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.Authentication;
@@ -30,6 +33,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
     public final CookieUtils cookieUtils;
+    private final RedisAvailabilityLogger redisAvailabilityLogger;
 
     @Value("${app.oauth2.frontend-redirect-uri}")
     private String redirectUri;
@@ -76,7 +80,20 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
         // 4. Lưu Refresh Token vào Redis
         Duration refreshTokenTtl = jwtService.getRefreshTokenTtl();
-        refreshTokenService.save(user.getId(), refreshToken, refreshTokenTtl);
+
+        try {
+            refreshTokenService.save(user.getId(), refreshToken, refreshTokenTtl);
+            redisAvailabilityLogger.onAvailable("oauth-login");
+        } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
+            redisAvailabilityLogger.onUnavailable("oauth-login", ex);
+
+            getRedirectStrategy().sendRedirect(
+                    request,
+                    response,
+                    redirectUri + "?error=service_unavailable"
+            );
+            return;
+        }
 
         // 5. Gắn Refresh Token vào HttpOnly Cookie
         ResponseCookie cookie = cookieUtils.createRefreshTokenCookie(refreshToken, refreshTokenTtl);

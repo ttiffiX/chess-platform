@@ -29,8 +29,12 @@ public class AuthController {
         // AuthService tự xử lý kiểm tra và ném AppException nếu token lỗi/hết hạn/bị ban
         TokenRefreshResult result = authService.refreshToken(refreshToken);
 
-        // Ghi đè Cookie mới (Token Rotation)
-        response.addHeader(HttpHeaders.SET_COOKIE, result.getRefreshTokenCookie().toString());
+        if (result.getRefreshTokenCookie() != null) {
+            response.addHeader(
+                    HttpHeaders.SET_COOKIE,
+                    result.getRefreshTokenCookie().toString()
+            );
+        }
 
         // Trả về ApiResponse chuẩn chứa Access Token + User Info
         return ResponseEntity.ok(ApiResponse.ok(result.getAuthResponse()));

@@ -1,8 +1,12 @@
 package chess.exception;
 
 import chess.common.dto.ApiResponse;
+import chess.common.monitoring.RedisAvailabilityLogger;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -18,7 +22,9 @@ import java.util.Map;
 
 @Slf4j
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class GlobalExceptionHandler {
+    private final RedisAvailabilityLogger redisAvailabilityLogger;
 
     @ExceptionHandler(AppException.class)
     public ResponseEntity<ApiResponse<Void>> handleAppException(AppException ex) {
@@ -104,20 +110,14 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(ErrorCode.INVALID_INPUT.getNumericCode(), "Malformed JSON or invalid input"));
     }
 
-    @ExceptionHandler(RedisConnectionFailureException.class)
-    public ResponseEntity<ApiResponse<Void>> handleRedisConnectionFailure(
-            RedisConnectionFailureException ex,
-            HttpServletRequest request
+    @ExceptionHandler({
+            RedisConnectionFailureException.class,
+            QueryTimeoutException.class
+    })
+    public ResponseEntity<ApiResponse<Void>> handleRedisUnavailable(
+            DataAccessException ex
     ) {
-        Throwable rootCause = ex.getMostSpecificCause();
-
-        log.warn(
-                "Redis unavailable: method={} uri={} cause={} message={}",
-                request.getMethod(),
-                request.getRequestURI(),
-                rootCause.getClass().getSimpleName(),
-                rootCause.getMessage()
-        );
+        redisAvailabilityLogger.onUnavailable("http-request", ex);
 
         ErrorCode errorCode = ErrorCode.SERVICE_UNAVAILABLE;
 

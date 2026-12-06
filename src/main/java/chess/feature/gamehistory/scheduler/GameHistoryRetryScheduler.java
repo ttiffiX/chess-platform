@@ -1,5 +1,6 @@
 package chess.feature.gamehistory.scheduler;
 
+import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.engine.model.game.GameStatus;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.model.GameInterruptionReason;
@@ -8,14 +9,14 @@ import chess.feature.gamehistory.service.GameHistoryBackupService;
 import chess.feature.gamehistory.service.GameHistoryPersister;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Component
@@ -23,8 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class GameHistoryRetryScheduler {
     private final GameHistoryPersister persister;
     private final GameHistoryBackupService backupService;
-
-    private final AtomicBoolean redisErrorLogged = new AtomicBoolean(false);
+    private final RedisAvailabilityLogger redisAvailabilityLogger;
 
     @Scheduled(fixedDelayString = "${app.game.retry-tick-ms:5000}")
     public void retryMongo() {
@@ -43,8 +43,12 @@ public class GameHistoryRetryScheduler {
 
         try {
             gameIds = backupService.findBackupGameIds();
-        } catch (Exception e) {
-            logRedisErrorOnce(e);
+        } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
+            redisAvailabilityLogger.onUnavailable("game-history-recovery", ex);
+            return;
+
+        } catch (Exception ex) {
+            log.error("Unexpected error while scanning Redis game backups", ex);
             return;
         }
 
@@ -93,35 +97,21 @@ public class GameHistoryRetryScheduler {
                 persister.submit(history);
                 submitted++;
 
-            } catch (DataAccessException e) {
-                // Redis mất kết nối giữa lúc đang đọc các backup.
-                logRedisErrorOnce(e);
+            } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
+                redisAvailabilityLogger.onUnavailable("game-history-recovery", ex);
                 return;
 
-            } catch (Exception e) {
-                log.error(
-                        "Failed to process Redis game backup gameId={}",
-                        gameId,
-                        e
-                );
+            } catch (Exception ex) {
+                log.error("Failed to process Redis game backup gameId={}", gameId, ex);
             }
         }
 
-        redisErrorLogged.set(false);
+        redisAvailabilityLogger.onAvailable("game-history-recovery");
 
         if (submitted > 0) {
             log.debug(
                     "Submitted {} game history backups for MongoDB persistence",
                     submitted
-            );
-        }
-    }
-
-    private void logRedisErrorOnce(Exception e) {
-        if (redisErrorLogged.compareAndSet(false, true)) {
-            log.warn(
-                    "Redis unavailable. Skipping game history recovery tick.",
-                    e
             );
         }
     }

@@ -1,9 +1,12 @@
 package chess.feature.gamehistory.service;
 
+import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.feature.gamehistory.entity.GameHistory;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.ArrayBlockingQueue;
@@ -22,6 +25,7 @@ public class GameHistoryBackupWorker {
     private static final int QUEUE_CAPACITY = 1000;
 
     private final GameHistoryBackupService backupService;
+    private final RedisAvailabilityLogger redisAvailabilityLogger;
 
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(
             WORKER_COUNT,
@@ -48,7 +52,7 @@ public class GameHistoryBackupWorker {
     public void save(GameHistory history, long stateVersion) {
         try {
             boolean updated = backupService.save(history, stateVersion);
-
+            redisAvailabilityLogger.onAvailable("game-history-backup");
             if (!updated) {
                 log.debug(
                         "Skipped outdated game history snapshot gameId={} stateVersion={}",
@@ -56,9 +60,11 @@ public class GameHistoryBackupWorker {
                         stateVersion
                 );
             }
+        } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
+            redisAvailabilityLogger.onUnavailable("game-history-backup", ex);
         } catch (Exception e) {
-            log.warn(
-                    "Game history backup failed gameId={} stateVersion={}",
+            log.error(
+                    "Unexpected game history backup failure gameId={} stateVersion={}",
                     history.getGameId(),
                     stateVersion,
                     e
