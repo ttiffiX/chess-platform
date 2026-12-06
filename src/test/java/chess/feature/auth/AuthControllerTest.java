@@ -1,5 +1,6 @@
 package chess.feature.auth;
 
+import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.exception.AppException;
 import chess.exception.ErrorCode;
 import chess.exception.GlobalExceptionHandler;
@@ -51,6 +52,9 @@ class AuthControllerTest {
 
     @MockitoBean
     private JwtService jwtService;
+
+    @MockitoBean
+    private RedisAvailabilityLogger redisAvailabilityLogger;
 
     private TokenRefreshResult createSampleRefreshResult() {
         AuthResponse authResponse = AuthResponse.builder()

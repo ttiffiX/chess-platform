@@ -1,5 +1,6 @@
 package chess.feature.gamehistory.service;
 
+import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.feature.gamehistory.entity.GameHistory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,9 @@ class GameHistoryBackupWorkerTest {
 
     @InjectMocks
     private GameHistoryBackupWorker worker;
+
+    @Mock
+    private RedisAvailabilityLogger redisAvailabilityLogger;
 
     @AfterEach
     void tearDown() {
@@ -67,6 +71,9 @@ class GameHistoryBackupWorkerTest {
         } finally {
             allowBackupToFinish.countDown();
         }
+
+        verify(redisAvailabilityLogger, timeout(2000))
+                .onAvailable("game-history-backup");
 
         verify(backupService, timeout(2000))
                 .save(history, stateVersion);

@@ -82,6 +82,8 @@ public class AuthService {
                     refreshTokenTtl
             );
 
+            redisAvailabilityLogger.onAvailable("auth-refresh");
+
             refreshTokenCookie = cookieUtils.createRefreshTokenCookie(
                     newRefreshToken,
                     refreshTokenTtl

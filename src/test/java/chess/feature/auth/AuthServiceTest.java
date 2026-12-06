@@ -1,5 +1,6 @@
 package chess.feature.auth;
 
+import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.feature.auth.service.RefreshTokenService;
 import chess.common.utils.CookieUtils;
 import chess.exception.AppException;
@@ -18,6 +19,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.ResponseCookie;
 
 import java.time.Duration;
@@ -44,6 +47,9 @@ class AuthServiceTest {
 
     @InjectMocks
     private AuthService authService;
+
+    @Mock
+    private RedisAvailabilityLogger redisAvailabilityLogger;
 
     private User user;
 
@@ -132,25 +138,30 @@ class AuthServiceTest {
         void refreshToken_TokenNotMatchingRedis_ThrowsException() {
             mockValidRefreshToken();
 
+            when(userService.findById(USER_ID))
+                    .thenReturn(Optional.of(user));
+
             when(refreshTokenService.matches(USER_ID, OLD_REFRESH_TOKEN))
                     .thenReturn(false);
 
             assertThrows(AppException.class,
                     () -> authService.refreshToken(OLD_REFRESH_TOKEN));
 
+            verify(userService).findById(USER_ID);
             verify(refreshTokenService).matches(USER_ID, OLD_REFRESH_TOKEN);
-            verifyNoInteractions(userService);
 
-            verify(refreshTokenService, never()).save(anyString(), anyString(), any());
+            verify(refreshTokenService, never())
+                    .save(anyString(), anyString(), any());
+
+            verify(jwtService, never()).generateRefreshToken(anyString());
+            verify(cookieUtils, never())
+                    .createRefreshTokenCookie(anyString(), any());
         }
 
         @Test
         @DisplayName("Reject refresh token when user does not exist")
         void refreshToken_UserNotFound_ThrowsException() {
             mockValidRefreshToken();
-
-            when(refreshTokenService.matches(USER_ID, OLD_REFRESH_TOKEN))
-                    .thenReturn(true);
 
             when(userService.findById(USER_ID))
                     .thenReturn(Optional.empty());
@@ -159,7 +170,11 @@ class AuthServiceTest {
                     () -> authService.refreshToken(OLD_REFRESH_TOKEN));
 
             verify(userService).findById(USER_ID);
-            verify(refreshTokenService, never()).save(anyString(), anyString(), any());
+
+            verifyNoInteractions(refreshTokenService);
+
+            verify(jwtService, never())
+                    .generateAccessToken(anyString(), anyString(), anyString());
         }
 
         @Test
@@ -169,9 +184,6 @@ class AuthServiceTest {
 
             mockValidRefreshToken();
 
-            when(refreshTokenService.matches(USER_ID, OLD_REFRESH_TOKEN))
-                    .thenReturn(true);
-
             when(userService.findById(USER_ID))
                     .thenReturn(Optional.of(user));
 
@@ -179,12 +191,113 @@ class AuthServiceTest {
                     () -> authService.refreshToken(OLD_REFRESH_TOKEN));
 
             verify(refreshTokenService).delete(USER_ID);
+            verify(redisAvailabilityLogger).onAvailable("auth-revoke");
+
+            verify(refreshTokenService, never())
+                    .matches(anyString(), anyString());
+
+            verify(refreshTokenService, never())
+                    .save(anyString(), anyString(), any());
 
             verify(jwtService, never())
                     .generateAccessToken(anyString(), anyString(), anyString());
 
             verify(jwtService, never()).generateRefreshToken(anyString());
-            verify(refreshTokenService, never()).save(anyString(), anyString(), any());
+        }
+
+        @Test
+        @DisplayName("Fallback to access token when Redis connection fails")
+        void refreshToken_RedisConnectionFailure_ReturnsAccessTokenWithoutRotation() {
+            mockValidRefreshToken();
+
+            when(userService.findById(USER_ID))
+                    .thenReturn(Optional.of(user));
+
+            when(jwtService.generateAccessToken(
+                    USER_ID, user.getEmail(), Role.ROLE_USER.name()))
+                    .thenReturn(NEW_ACCESS_TOKEN);
+
+            when(refreshTokenService.matches(USER_ID, OLD_REFRESH_TOKEN))
+                    .thenThrow(new RedisConnectionFailureException("Redis unavailable"));
+
+            TokenRefreshResult result =
+                    authService.refreshToken(OLD_REFRESH_TOKEN);
+
+            assertNotNull(result);
+            assertNotNull(result.getAuthResponse());
+
+            assertEquals(
+                    NEW_ACCESS_TOKEN,
+                    result.getAuthResponse().getAccessToken()
+            );
+
+            // Không rotate refresh token, giữ cookie cũ.
+            assertNull(result.getRefreshTokenCookie());
+
+            verify(refreshTokenService).matches(USER_ID, OLD_REFRESH_TOKEN);
+
+            verify(refreshTokenService, never())
+                    .save(anyString(), anyString(), any());
+
+            verify(jwtService, never()).generateRefreshToken(anyString());
+
+            verify(cookieUtils, never())
+                    .createRefreshTokenCookie(anyString(), any());
+
+            verify(redisAvailabilityLogger)
+                    .onUnavailable(eq("auth-refresh"), any(RedisConnectionFailureException.class));
+        }
+
+        @Test
+        @DisplayName("Fallback to access token when Redis save times out")
+        void refreshToken_RedisSaveTimeout_ReturnsAccessTokenWithoutCookie() {
+            mockValidRefreshToken();
+
+            when(userService.findById(USER_ID))
+                    .thenReturn(Optional.of(user));
+
+            when(jwtService.generateAccessToken(
+                    USER_ID, user.getEmail(), Role.ROLE_USER.name()))
+                    .thenReturn(NEW_ACCESS_TOKEN);
+
+            when(refreshTokenService.matches(USER_ID, OLD_REFRESH_TOKEN))
+                    .thenReturn(true);
+
+            when(jwtService.generateRefreshToken(USER_ID))
+                    .thenReturn(NEW_REFRESH_TOKEN);
+
+            when(jwtService.getRefreshTokenTtl())
+                    .thenReturn(REFRESH_TTL);
+
+            doThrow(new QueryTimeoutException("Redis command timeout"))
+                    .when(refreshTokenService)
+                    .save(USER_ID, NEW_REFRESH_TOKEN, REFRESH_TTL);
+
+            TokenRefreshResult result =
+                    authService.refreshToken(OLD_REFRESH_TOKEN);
+
+            assertNotNull(result);
+            assertNotNull(result.getAuthResponse());
+
+            assertEquals(
+                    NEW_ACCESS_TOKEN,
+                    result.getAuthResponse().getAccessToken()
+            );
+
+            // Save thất bại nên không được gửi cookie chứa token mới.
+            assertNull(result.getRefreshTokenCookie());
+
+            verify(refreshTokenService).matches(USER_ID, OLD_REFRESH_TOKEN);
+
+            verify(refreshTokenService).save(
+                    USER_ID, NEW_REFRESH_TOKEN, REFRESH_TTL
+            );
+
+            verify(cookieUtils, never())
+                    .createRefreshTokenCookie(anyString(), any());
+
+            verify(redisAvailabilityLogger)
+                    .onUnavailable(eq("auth-refresh"), any(QueryTimeoutException.class));
         }
     }
 

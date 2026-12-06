@@ -1,6 +1,7 @@
 
 package chess.feature.gamehistory.service;
 
+import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.feature.gamehistory.entity.GameHistory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
@@ -31,11 +33,15 @@ class GameHistoryPersisterTest {
 
     private GameHistoryPersister persister;
 
+    @Mock
+    private RedisAvailabilityLogger redisAvailabilityLogger;
+
     @BeforeEach
     void setUp() {
         persister = new GameHistoryPersister(
                 historyService,
-                backupService
+                backupService,
+                redisAvailabilityLogger
         );
     }
 
@@ -168,7 +174,7 @@ class GameHistoryPersisterTest {
         doThrow(new IllegalArgumentException("Invalid history"))
                 .when(historyService).saveGameHistory(history);
 
-        doThrow(new IllegalStateException("Redis unavailable"))
+        doThrow(new RedisConnectionFailureException("Redis unavailable"))
                 .when(backupService)
                 .markGiveUp(
                         history.getGameId(),
@@ -196,6 +202,31 @@ class GameHistoryPersisterTest {
                         .saveGameHistory(history)
         );
     }
+
+    @Test
+    void submit_ShouldReportRedisUnavailableWhenMarkPersistedFails() {
+        GameHistory history = createHistory();
+
+        doThrow(new RedisConnectionFailureException("Redis unavailable"))
+                .when(backupService)
+                .markPersisted(history.getGameId());
+
+        persister.submit(history);
+
+        await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
+            verify(historyService, times(1))
+                    .saveGameHistory(history);
+
+            verify(redisAvailabilityLogger).onUnavailable(
+                    eq("game-history-persister"),
+                    any(RedisConnectionFailureException.class)
+            );
+
+            assertEquals(0, persister.pendingCount());
+            assertFalse(isPending(history.getGameId()));
+        });
+    }
+
 
     @SuppressWarnings("unchecked")
     private boolean isPending(String gameId) {

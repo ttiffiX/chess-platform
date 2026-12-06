@@ -1,5 +1,6 @@
 package chess.security;
 
+import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.feature.auth.service.RefreshTokenService;
 import chess.common.utils.CookieUtils;
 import chess.feature.user.entity.User;
@@ -47,6 +48,9 @@ class OAuth2AuthenticationSuccessHandlerTest {
     private Authentication authentication;
 
     @Mock
+    private RedisAvailabilityLogger redisAvailabilityLogger;
+
+    @Mock
     private OAuth2User oAuth2User;
 
     private OAuth2AuthenticationSuccessHandler handler;
@@ -75,7 +79,8 @@ class OAuth2AuthenticationSuccessHandlerTest {
                 userService,
                 jwtService,
                 refreshTokenService,
-                cookieUtils
+                cookieUtils,
+                redisAvailabilityLogger
         );
 
         ReflectionTestUtils.setField(
