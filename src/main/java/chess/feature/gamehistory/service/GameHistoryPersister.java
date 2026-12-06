@@ -84,58 +84,114 @@ public class GameHistoryPersister {
     }
 
     private void attempt(RetryContext context) {
-        String id = context.gameHistory().getGameId();
+        String gameId = context.gameHistory().getGameId();
+
+        // 1. MongoDB là thao tác chính.
         try {
             historyService.saveGameHistory(context.gameHistory());
-            retryMap.remove(id);
-            try {
-                backupService.markPersisted(id);
-            } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
-                redisAvailabilityLogger.onUnavailable("game-history-persister", ex);
-            }
 
-            pendingGameIds.remove(id);
+        } catch (Exception ex) {
+            handleMongoFailure(context, ex);
+            return;
+        }
 
-            log.info(
-                    "Game history saved gameId={} status={} plyCount={} attempts={}",
-                    id,
+        // 2. MongoDB đã lưu thành công.
+        // Redis chỉ cập nhật trạng thái backup, không ảnh hưởng kết quả Mongo.
+        markPersistedBestEffort(gameId);
+
+        // 3. Hoàn thành công việc.
+        retryMap.remove(gameId);
+        pendingGameIds.remove(gameId);
+
+        log.info(
+                "Game history saved gameId={} status={} plyCount={} attempts={}",
+                gameId,
+                context.gameHistory().getStatus(),
+                context.gameHistory().getPlyCount(),
+                context.attempts() + 1
+        );
+    }
+
+    private void handleMongoFailure(
+            RetryContext context,
+            Exception ex
+    ) {
+        String gameId = context.gameHistory().getGameId();
+
+        int attempts = context.attempts() + 1;
+        Instant now = Instant.now();
+
+        boolean giveUp = isPermanent(ex)
+                || attempts >= MAX_ATTEMPTS
+                || Duration.between(context.firstAt(), now)
+                .compareTo(MAX_AGE) > 0;
+
+        if (giveUp) {
+            // Không retry MongoDB thêm nữa.
+            markGiveUpBestEffort(gameId, ex);
+
+            retryMap.remove(gameId);
+            pendingGameIds.remove(gameId);
+
+            log.error(
+                    "Game history permanently failed gameId={} status={} attempts={}",
+                    gameId,
                     context.gameHistory().getStatus(),
-                    context.gameHistory().getPlyCount(),
-                    context.attempts() + 1
+                    attempts,
+                    ex
             );
 
-        } catch (Exception e) {
-            int attempts = context.attempts() + 1;
-            Instant now = Instant.now();
-            boolean giveUp = isPermanent(e) || attempts >= MAX_ATTEMPTS
-                    || Duration.between(context.firstAt(), now).compareTo(MAX_AGE) > 0;
-            if (giveUp) {
-                retryMap.remove(id);
+            return;
+        }
 
-                try {
-                    backupService.markGiveUp(
-                            id,
-                            e.getClass().getSimpleName()
-                    );
-                } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
-                    redisAvailabilityLogger.onUnavailable("game-history-persister", ex);
-                }
+        // Đưa vào retry queue.
+        RetryContext next = new RetryContext(
+                context.gameHistory(),
+                attempts,
+                context.firstAt(),
+                now.plusMillis(backoffMs(attempts))
+        );
 
-                pendingGameIds.remove(id);
+        retryMap.put(gameId, next);
 
-                log.error(
-                        "Game history permanently failed gameId={} gameHistory={} attempts={}",
-                        id,
-                        context.gameHistory(),
-                        attempts,
-                        e
-                );
+        log.warn(
+                "Save game history failed gameId={} attempt={}",
+                gameId,
+                attempts,
+                ex
+        );
+    }
 
-                return;
-            }
-            retryMap.put(id, new RetryContext(context.gameHistory(), attempts, context.firstAt(),
-                    now.plusMillis(backoffMs(attempts))));
-            log.warn("Save game history failed id={} attempt={}", id, attempts, e);
+    private void markPersistedBestEffort(String gameId) {
+        try {
+            backupService.markPersisted(gameId);
+
+            redisAvailabilityLogger.onAvailable("game-history-persister");
+        } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
+
+            redisAvailabilityLogger.onUnavailable("game-history-persister", ex);
+        } catch (Exception ex) {
+
+            log.error("Unexpected error marking game history as PERSISTED gameId={}", gameId, ex);
+        }
+    }
+
+    private void markGiveUpBestEffort(
+            String gameId,
+            Exception mongoException
+    ) {
+        try {
+            backupService.markGiveUp(gameId, mongoException.getClass().getSimpleName());
+
+            redisAvailabilityLogger.onAvailable("game-history-persister");
+
+        } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
+
+            redisAvailabilityLogger.onUnavailable("game-history-persister", ex);
+
+        } catch (Exception ex) {
+
+            log.error("Unexpected error marking game history as GIVE_UP gameId={}", gameId, ex);
         }
     }
 
