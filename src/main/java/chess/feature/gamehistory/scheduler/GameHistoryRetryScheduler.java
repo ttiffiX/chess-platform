@@ -94,7 +94,7 @@ public class GameHistoryRetryScheduler {
                             .build();
                 }
 
-                persister.submit(history);
+                persister.submitRecovered(history);
                 submitted++;
 
             } catch (RedisConnectionFailureException | QueryTimeoutException ex) {

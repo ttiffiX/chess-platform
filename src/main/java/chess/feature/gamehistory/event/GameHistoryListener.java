@@ -26,7 +26,7 @@ public class GameHistoryListener {
         GameHistory history = mapper.toHistory(session);
         try {
             backupWorker.save(history, session.getStateVersion());
-            persister.submit(history);
+            persister.submit(history, session.getStateVersion());
         } catch (Exception e) {
             log.error("Cannot prepare history for game {}", session.getGameId(), e);
         }

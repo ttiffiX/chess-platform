@@ -29,7 +29,7 @@ public class GameHistoryBackupService {
     private final StringRedisTemplate redisTemplate;
     private final JsonMapper jsonMapper;
 
-    @Value("${app.game.backup.ttl:24h}")
+    @Value("${app.game.backup.ttl:7d}")
     private Duration backupTtl;
 
     @Value("${app.game.backup.persisted-ttl:30m}")

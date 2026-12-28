@@ -4,6 +4,9 @@ import chess.feature.gamehistory.entity.GameHistory;
 
 import java.time.Instant;
 
-public record RetryContext(GameHistory gameHistory,
-                           int attempts, Instant firstAt, Instant nextAt) {
+/**
+ * stateVersion = null: ván được khôi phục từ Redis.
+ */
+public record RetryContext(GameHistory gameHistory, Long stateVersion,
+                           int attempts, Instant nextAt) {
 }

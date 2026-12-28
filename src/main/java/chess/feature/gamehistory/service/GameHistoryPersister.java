@@ -3,17 +3,24 @@ package chess.feature.gamehistory.service;
 import chess.common.monitoring.RedisAvailabilityLogger;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.model.RetryContext;
+import com.mongodb.MongoConnectionPoolClearedException;
+import com.mongodb.MongoInterruptedException;
+import com.mongodb.MongoNodeIsRecoveringException;
+import com.mongodb.MongoNotPrimaryException;
+import com.mongodb.MongoSecurityException;
+import com.mongodb.MongoServerUnavailableException;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.convert.ConversionException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.PermissionDeniedDataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.mapping.MappingException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
@@ -23,8 +30,7 @@ import java.util.concurrent.*;
 @Component
 @RequiredArgsConstructor
 public class GameHistoryPersister {
-    private static final int MAX_ATTEMPTS = 8;
-    private static final Duration MAX_AGE = Duration.ofMinutes(30);
+    private static final int MAX_ATTEMPTS = 3;
     private static final long BASE_MS = 1_000, MAX_MS = 60_000;
     private final Set<String> pendingGameIds = ConcurrentHashMap.newKeySet();
 
@@ -37,7 +43,18 @@ public class GameHistoryPersister {
     /**
      * Chỉ đưa việc vào hàng đợi rồi về ngay.
      */
-    public void submit(GameHistory gameHistory) {
+    public void submit(GameHistory gameHistory, long stateVersion) {
+        enqueue(gameHistory, stateVersion);
+    }
+
+    /**
+     * Ván do scheduler đọc từ Redis: Redis đã giữ sẵn bản backup.
+     */
+    public void submitRecovered(GameHistory gameHistory) {
+        enqueue(gameHistory, null);
+    }
+
+    private void enqueue(GameHistory gameHistory, Long stateVersion) {
         String gameId = gameHistory.getGameId();
 
         // Đã có task đang chờ, đang chạy hoặc đang retry.
@@ -49,8 +66,7 @@ public class GameHistoryPersister {
             return;
         }
 
-        Instant now = Instant.now();
-        RetryContext first = new RetryContext(gameHistory, 0, now, now);
+        RetryContext first = new RetryContext(gameHistory, stateVersion, 0, Instant.now());
         try {
             executor.execute(() -> attempt(first));
         } catch (RejectedExecutionException e) {
@@ -119,37 +135,47 @@ public class GameHistoryPersister {
         String gameId = context.gameHistory().getGameId();
 
         int attempts = context.attempts() + 1;
-        Instant now = Instant.now();
 
-        boolean giveUp = isPermanent(ex)
-                || attempts >= MAX_ATTEMPTS
-                || Duration.between(context.firstAt(), now)
-                .compareTo(MAX_AGE) > 0;
+        boolean permanent = isPermanent(ex);
 
-        if (giveUp) {
-            // Không retry MongoDB thêm nữa.
-            markGiveUpBestEffort(gameId, ex);
+        // Trước khi bỏ khỏi RAM, Redis phải đang giữ bản cuối.
+        if ((permanent || attempts >= MAX_ATTEMPTS) && isSafeInRedis(context)) {
+            boolean waitForMongo = !permanent && isMongoUnavailable(ex);
+
+            // Lỗi dữ liệu hoặc lỗi lạ: dừng lại, giữ payload để khôi phục tay.
+            if (!waitForMongo) {
+                markGiveUpBestEffort(gameId, ex);
+            }
 
             retryMap.remove(gameId);
             pendingGameIds.remove(gameId);
 
-            log.error(
-                    "Game history permanently failed gameId={} status={} attempts={}",
-                    gameId,
-                    context.gameHistory().getStatus(),
-                    attempts,
-                    ex
-            );
+            if (waitForMongo) {
+                log.warn(
+                        "Save game history failed, left to Redis recovery gameId={} attempts={}",
+                        gameId,
+                        attempts,
+                        ex
+                );
+            } else {
+                log.error(
+                        "Game history permanently failed gameId={} status={} attempts={}",
+                        gameId,
+                        context.gameHistory().getStatus(),
+                        attempts,
+                        ex
+                );
+            }
 
             return;
         }
 
-        // Đưa vào retry queue.
+        // Đưa vào retry queue. Redis chưa giữ được bản cuối thì RAM là nơi duy nhất còn lại.
         RetryContext next = new RetryContext(
                 context.gameHistory(),
+                context.stateVersion(),
                 attempts,
-                context.firstAt(),
-                now.plusMillis(backoffMs(attempts))
+                Instant.now().plusMillis(backoffMs(attempts))
         );
 
         retryMap.put(gameId, next);
@@ -160,6 +186,34 @@ public class GameHistoryPersister {
                 attempts,
                 ex
         );
+    }
+
+    /**
+     * Ghi bù bản cuối lên Redis. Không ném lỗi nghĩa là Redis đang giữ bản cuối:
+     * script Lua ghi đè snapshot cũ, hoặc bỏ qua vì bản cuối đã có sẵn.
+     */
+    private boolean isSafeInRedis(RetryContext context) {
+        if (context.stateVersion() == null) {
+            return true;
+        }
+
+        try {
+            backupService.save(context.gameHistory(), context.stateVersion());
+
+            redisAvailabilityLogger.onAvailable("game-history-persister");
+            return true;
+
+        } catch (RedisConnectionFailureException | QueryTimeoutException ex) {
+
+            redisAvailabilityLogger.onUnavailable("game-history-persister", ex);
+
+        } catch (Exception ex) {
+
+            log.error("Unexpected error backing up game history gameId={}",
+                    context.gameHistory().getGameId(), ex);
+        }
+
+        return false;
     }
 
     private void markPersistedBestEffort(String gameId) {
@@ -200,6 +254,22 @@ public class GameHistoryPersister {
                 || e instanceof MappingException
                 || e instanceof ConversionException
                 || e instanceof DuplicateKeyException;
+    }
+
+    // Lỗi hạ tầng: dữ liệu không sai, chờ MongoDB là lưu được.
+    private boolean isMongoUnavailable(Exception e) {
+        return isInfrastructureError(e) || isInfrastructureError(e.getCause());
+    }
+
+    private boolean isInfrastructureError(Throwable e) {
+        return e instanceof DataAccessResourceFailureException   // socket, timeout, không tìm thấy server
+                || e instanceof PermissionDeniedDataAccessException
+                || e instanceof MongoSecurityException
+                || e instanceof MongoNotPrimaryException
+                || e instanceof MongoNodeIsRecoveringException
+                || e instanceof MongoConnectionPoolClearedException
+                || e instanceof MongoServerUnavailableException
+                || e instanceof MongoInterruptedException;
     }
 
     private long backoffMs(int attempts) {   // 1s, 2s, 4s… trần 60s, cộng jitter

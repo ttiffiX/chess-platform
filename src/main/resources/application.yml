@@ -48,7 +48,7 @@ app:
   game:
     finished-grace-seconds: 300
     backup:
-      ttl: 24h
+      ttl: 7d
       persisted-ttl: 30m
       give-up-ttl: 7d
     sweep-tick-ms: 5000

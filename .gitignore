@@ -40,3 +40,6 @@ build/
 .idea
 
 .env
+
+CLAUDE.md
+.claudeignore
