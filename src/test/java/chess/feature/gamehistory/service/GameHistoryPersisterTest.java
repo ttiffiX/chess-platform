@@ -2,6 +2,8 @@
 package chess.feature.gamehistory.service;
 
 import chess.common.monitoring.RedisAvailabilityLogger;
+import chess.config.GameHistoryCircuitBreakerConfig;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.model.RetryContext;
 import com.mongodb.MongoNotPrimaryException;
@@ -53,16 +55,66 @@ class GameHistoryPersisterTest {
 
     private GameHistoryPersister persister;
 
+    private CircuitBreaker circuitBreaker;
+
     @Mock
     private RedisAvailabilityLogger redisAvailabilityLogger;
 
     @BeforeEach
     void setUp() {
+        circuitBreaker = new GameHistoryCircuitBreakerConfig()
+                .gameHistoryCircuitBreaker(Duration.ofSeconds(30));
+
         persister = new GameHistoryPersister(
                 historyService,
                 backupService,
-                redisAvailabilityLogger
+                redisAvailabilityLogger,
+                circuitBreaker
         );
+    }
+
+    @Test
+    void circuitOpen_ShouldHandOverToRedisWithoutCallingMongo() {
+        GameHistory history = createHistory();
+        circuitBreaker.transitionToOpenState();
+
+        persister.submit(history, VERSION);
+
+        assertReleased(history);
+        verify(backupService).save(history, VERSION);
+        verify(historyService, never()).saveGameHistory(any());
+        verify(backupService, never()).markGiveUp(anyString(), anyString());
+    }
+
+    @Test
+    void circuitOpen_ShouldKeepInMemoryWithoutCountingAttemptWhileRedisIsUnavailable() {
+        GameHistory history = createHistory();
+        circuitBreaker.transitionToOpenState();
+        when(backupService.save(history, VERSION))
+                .thenThrow(new RedisConnectionFailureException("Redis unavailable"))
+                .thenReturn(true);
+
+        persister.submit(history, VERSION);
+
+        assertKeptInMemory(history);
+        assertEquals(0, retryMap().get(history.getGameId()).attempts());
+
+        runRetries(1);
+
+        assertReleased(history);
+        verify(historyService, never()).saveGameHistory(any());
+    }
+
+    @Test
+    void circuitOpen_ShouldReleaseRecoveredGameWithoutRewritingBackup() {
+        GameHistory history = createHistory();
+        circuitBreaker.transitionToOpenState();
+
+        persister.submitRecovered(history);
+
+        assertReleased(history);
+        verify(backupService, never()).save(any(), anyLong());
+        verify(historyService, never()).saveGameHistory(any());
     }
 
     @AfterEach

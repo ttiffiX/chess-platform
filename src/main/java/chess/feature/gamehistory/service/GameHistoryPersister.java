@@ -1,21 +1,16 @@
 package chess.feature.gamehistory.service;
 
 import chess.common.monitoring.RedisAvailabilityLogger;
+import chess.common.utils.MongoFailures;
 import chess.feature.gamehistory.entity.GameHistory;
 import chess.feature.gamehistory.model.RetryContext;
-import com.mongodb.MongoConnectionPoolClearedException;
-import com.mongodb.MongoInterruptedException;
-import com.mongodb.MongoNodeIsRecoveringException;
-import com.mongodb.MongoNotPrimaryException;
-import com.mongodb.MongoSecurityException;
-import com.mongodb.MongoServerUnavailableException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.convert.ConversionException;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.PermissionDeniedDataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.mapping.MappingException;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -32,11 +27,13 @@ import java.util.concurrent.*;
 public class GameHistoryPersister {
     private static final int MAX_ATTEMPTS = 3;
     private static final long BASE_MS = 1_000, MAX_MS = 60_000;
+    private static final long CIRCUIT_OPEN_RETRY_MS = 10_000;
     private final Set<String> pendingGameIds = ConcurrentHashMap.newKeySet();
 
     private final GameHistoryService historyService;
     private final GameHistoryBackupService backupService;
     private final RedisAvailabilityLogger redisAvailabilityLogger;
+    private final CircuitBreaker circuitBreaker;
     private final Map<String, RetryContext> retryMap = new ConcurrentHashMap<>();   // sổ chờ
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(1000));
 
@@ -104,7 +101,12 @@ public class GameHistoryPersister {
 
         // 1. MongoDB là thao tác chính.
         try {
-            historyService.saveGameHistory(context.gameHistory());
+            circuitBreaker.executeRunnable(
+                    () -> historyService.saveGameHistory(context.gameHistory()));
+
+        } catch (CallNotPermittedException ex) {
+            handleCircuitOpen(context);
+            return;
 
         } catch (Exception ex) {
             handleMongoFailure(context, ex);
@@ -128,6 +130,31 @@ public class GameHistoryPersister {
         );
     }
 
+    /**
+     * MongoDB chưa được gọi nên không tính là một lần thử.
+     */
+    private void handleCircuitOpen(RetryContext context) {
+        String gameId = context.gameHistory().getGameId();
+
+        if (isSafeInRedis(context)) {
+            retryMap.remove(gameId);
+            pendingGameIds.remove(gameId);
+
+            log.debug("MongoDB circuit open, left to Redis recovery gameId={}", gameId);
+            return;
+        }
+
+        long delayMs = CIRCUIT_OPEN_RETRY_MS
+                + ThreadLocalRandom.current().nextLong(CIRCUIT_OPEN_RETRY_MS / 4 + 1);
+
+        retryMap.put(gameId, new RetryContext(
+                context.gameHistory(),
+                context.stateVersion(),
+                context.attempts(),
+                Instant.now().plusMillis(delayMs)
+        ));
+    }
+
     private void handleMongoFailure(
             RetryContext context,
             Exception ex
@@ -140,7 +167,7 @@ public class GameHistoryPersister {
 
         // Trước khi bỏ khỏi RAM, Redis phải đang giữ bản cuối.
         if ((permanent || attempts >= MAX_ATTEMPTS) && isSafeInRedis(context)) {
-            boolean waitForMongo = !permanent && isMongoUnavailable(ex);
+            boolean waitForMongo = !permanent && MongoFailures.isUnavailable(ex);
 
             // Lỗi dữ liệu hoặc lỗi lạ: dừng lại, giữ payload để khôi phục tay.
             if (!waitForMongo) {
@@ -256,25 +283,13 @@ public class GameHistoryPersister {
                 || e instanceof DuplicateKeyException;
     }
 
-    // Lỗi hạ tầng: dữ liệu không sai, chờ MongoDB là lưu được.
-    private boolean isMongoUnavailable(Exception e) {
-        return isInfrastructureError(e) || isInfrastructureError(e.getCause());
-    }
-
-    private boolean isInfrastructureError(Throwable e) {
-        return e instanceof DataAccessResourceFailureException   // socket, timeout, không tìm thấy server
-                || e instanceof PermissionDeniedDataAccessException
-                || e instanceof MongoSecurityException
-                || e instanceof MongoNotPrimaryException
-                || e instanceof MongoNodeIsRecoveringException
-                || e instanceof MongoConnectionPoolClearedException
-                || e instanceof MongoServerUnavailableException
-                || e instanceof MongoInterruptedException;
-    }
-
     private long backoffMs(int attempts) {   // 1s, 2s, 4s… trần 60s, cộng jitter
         long ms = Math.min(MAX_MS, BASE_MS * (1L << Math.min(attempts - 1, 10)));
         return ms + ThreadLocalRandom.current().nextLong(ms / 4 + 1);
+    }
+
+    public boolean isMongoCircuitOpen() {
+        return circuitBreaker.getState() == CircuitBreaker.State.OPEN;
     }
 
     public int pendingCount() {

@@ -39,6 +39,11 @@ public class GameHistoryRetryScheduler {
 
     @Scheduled(fixedDelayString = "${app.game.recovery-tick-ms:30000}")
     public void recoverFromRedis() {
+        // MongoDB đang sập: nạp ván từ Redis cũng không lưu được.
+        if (persister.isMongoCircuitOpen()) {
+            return;
+        }
+
         List<String> gameIds;
 
         try {
