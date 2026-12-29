@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,6 +36,13 @@ import java.util.concurrent.ThreadLocalRandom;
 public class GameService {
     @Value("${app.game.finished-grace-seconds:300}")
     private long finishedGraceSeconds;
+
+    // Thời gian chờ người mất kết nối quay lại: trước và sau nước đầu của họ.
+    @Value("${app.game.disconnect-abort-seconds:10}")
+    private long disconnectAbortSeconds;
+
+    @Value("${app.game.disconnect-forfeit-seconds:30}")
+    private long disconnectForfeitSeconds;
 
     private final Map<String, GameSession> activeGames = new ConcurrentHashMap<>();
 
@@ -72,8 +80,6 @@ public class GameService {
             activeGameByPlayer.put(player1Id, gameId);
             activeGameByPlayer.put(player2Id, gameId);
         }
-
-        session.runLocked(() -> eventPublisher.publishEvent(new GameSnapshotRequestedEvent(session)));
 
         log.info(
                 "Game created gameId={} baseSeconds={} incrementSeconds={}",
@@ -124,7 +130,9 @@ public class GameService {
 
             if (session.finalizeGameIfOver(nextTurnStartedAt)) {
                 onGameFinished(session);
-            } else {
+            } else if (session.hasMoved(Color.BLACK)) {
+                // Chỉ backup khi cả hai đã đi: ván còn hủy được không được để lại bản backup,
+                // nếu không sẽ bị khôi phục thành SERVER_INTERRUPTED sau khi khởi động lại.
                 eventPublisher.publishEvent(new GameSnapshotRequestedEvent(session));
             }
 
@@ -301,11 +309,41 @@ public class GameService {
         return session != null && session.getPlayerColor(userId) != null;
     }
 
+    public void playerConnected(String gameId, String userId, String sessionId) {
+        GameSession session = activeGames.get(gameId);
+        if (session == null) {
+            return;
+        }
+
+        session.runLocked(() -> {
+            Color color = session.getPlayerColor(userId);
+            if (color != null) {
+                session.connect(color, sessionId);
+            }
+        });
+    }
+
+    /**
+     * Chỉ ghi nhận thời điểm mất kết nối; việc kết thúc ván do finishExpiredGames làm.
+     */
+    public void playerDisconnected(String userId, String sessionId) {
+        // getActiveGameId nhả playerGameLock trước khi lấy khóa session.
+        String gameId = getActiveGameId(userId);
+        GameSession session = gameId != null ? activeGames.get(gameId) : null;
+        if (session == null) {
+            return;
+        }
+
+        session.runLocked(() ->
+                session.disconnect(session.getPlayerColor(userId), sessionId, Instant.now()));
+    }
+
     public List<GameEventResponse> finishExpiredGames(Instant now) {
         List<GameEventResponse> ended = new ArrayList<>();
         for (GameSession session : activeGames.values()) {
             session.runLocked(() -> {
-                if (checkTimeoutAndUpdate(session, now)) {
+                // Hết giờ được xét trước mất kết nối.
+                if (checkTimeoutAndUpdate(session, now) || finishIfAbandoned(session, now)) {
                     ended.add(toGameEventResponse(session));   // chỉ thu lại, KHÔNG gửi trong khóa
                 }
             });
@@ -459,6 +497,32 @@ public class GameService {
 
         session.incrementStateVersion();
         onGameFinished(session);
+        return true;
+    }
+
+    /**
+     * Kết thúc ván nếu có người vắng mặt quá hạn. Phải gọi khi đang giữ khóa session.
+     */
+    private boolean finishIfAbandoned(GameSession session, Instant now) {
+        Color leaver = session.checkAbandonAndUpdate(
+                now,
+                Duration.ofSeconds(disconnectAbortSeconds),
+                Duration.ofSeconds(disconnectForfeitSeconds));
+
+        if (leaver == null) {
+            return false;
+        }
+
+        session.incrementStateVersion();
+
+        if (session.hasMoved(leaver)) {
+            onGameFinished(session);
+        } else {
+            // Ván hủy không lưu lịch sử nên không phát GameFinishedEvent.
+            releasePlayers(session);
+            log.info("Game aborted gameId={} plyCount={}", session.getGameId(), session.getPlyCount());
+        }
+
         return true;
     }
 

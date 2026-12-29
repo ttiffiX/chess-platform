@@ -252,6 +252,22 @@ public class Game {
         return true;
     }
 
+    public boolean abandon(Color leaverColor) {
+        if (isGameOver()) {
+            return false;
+        }
+        gameResult = GameResult.abandoned(leaverColor.opposite());
+        return true;
+    }
+
+    public boolean abort() {
+        if (isGameOver()) {
+            return false;
+        }
+        gameResult = GameResult.aborted();
+        return true;
+    }
+
     public boolean isGameOver() {
         return gameResult.status() != GameStatus.IN_PROGRESS;
     }

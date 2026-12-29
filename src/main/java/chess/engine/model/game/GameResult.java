@@ -12,14 +12,18 @@ public record GameResult(GameStatus status, Color winner) {
             throw new IllegalArgumentException("Winner must be null when the game is in progress");
         }
 
-        boolean isDecisiveWin = (status == GameStatus.CHECKMATE || status == GameStatus.RESIGNED || status == GameStatus.TIMED_OUT);
+        boolean isDecisiveWin = (status == GameStatus.CHECKMATE
+                || status == GameStatus.RESIGNED
+                || status == GameStatus.TIMED_OUT
+                || status == GameStatus.ABANDONED);
         if (isDecisiveWin && winner == null) {
             throw new IllegalArgumentException("Winner cannot be null when game is won");
         }
 
-        boolean isDraw = (status != GameStatus.IN_PROGRESS && !isDecisiveWin);
-        if (isDraw && winner != null) {
-            throw new IllegalArgumentException("Winner must be null on a draw");
+        // Hòa hoặc hủy ván: không có người thắng.
+        boolean hasNoWinner = (status != GameStatus.IN_PROGRESS && !isDecisiveWin);
+        if (hasNoWinner && winner != null) {
+            throw new IllegalArgumentException("Winner must be null on a draw or an aborted game");
         }
     }
 
@@ -41,5 +45,13 @@ public record GameResult(GameStatus status, Color winner) {
 
     public static GameResult timedOut(Color winner) {
         return new GameResult(GameStatus.TIMED_OUT, winner);
+    }
+
+    public static GameResult abandoned(Color winner) {
+        return new GameResult(GameStatus.ABANDONED, winner);
+    }
+
+    public static GameResult aborted() {
+        return new GameResult(GameStatus.ABORTED, null);
     }
 }

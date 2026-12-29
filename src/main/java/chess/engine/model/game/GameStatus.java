@@ -9,5 +9,7 @@ public enum GameStatus {
     DRAW_THREEFOLD_REPETITION,
     DRAW_BY_AGREEMENT,
     RESIGNED,
-    TIMED_OUT
+    TIMED_OUT,
+    ABANDONED,      // rời ván quá lâu sau khi đã đi: bị xử thua
+    ABORTED         // rời ván trước nước đầu của mình: hủy, không ai thắng
 }

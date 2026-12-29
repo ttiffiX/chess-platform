@@ -7,6 +7,7 @@ import chess.feature.game.model.TimeControl;
 import lombok.AccessLevel;
 import lombok.Getter;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
@@ -32,6 +33,15 @@ public class GameSession {
     private final Instant createdAt;
     private Instant endedAt;
 
+    // Các phiên STOMP đang xem ván, theo từng màu. Giữ tập id thay vì cờ boolean vì khi F5
+    // phiên mới có thể đến trước khi phiên cũ đóng, và một người có thể mở nhiều tab.
+    @Getter(AccessLevel.NONE)
+    private final Map<Color, Set<String>> connections = new EnumMap<>(Color.class);
+
+    // Thời điểm bắt đầu vắng mặt. Không có entry nghĩa là đang kết nối.
+    @Getter(AccessLevel.NONE)
+    private final Map<Color, Instant> disconnectedSince = new EnumMap<>(Color.class);
+
     public GameSession(TimeControl timeControl, String whitePlayerId, String blackPlayerId) {
         this.gameId = UUID.randomUUID().toString();
         this.game = new Game();
@@ -47,6 +57,74 @@ public class GameSession {
                 game.isInCheck(),
                 null
         ));
+
+        // Chưa ai vào ván: thời gian chờ tính từ lúc tạo.
+        for (Color color : Color.values()) {
+            connections.put(color, new HashSet<>());
+            disconnectedSince.put(color, createdAt);
+        }
+    }
+
+    public void connect(Color color, String sessionId) {
+        connections.get(color).add(sessionId);
+        disconnectedSince.remove(color);
+    }
+
+    public void disconnect(Color color, String sessionId, Instant now) {
+        Set<String> sessionIds = connections.get(color);
+
+        if (sessionIds.remove(sessionId) && sessionIds.isEmpty()) {
+            disconnectedSince.put(color, now);
+        }
+    }
+
+    /**
+     * Kết thúc ván nếu có người vắng mặt quá hạn: hủy nếu họ chưa đi, xử thua nếu đã đi.
+     *
+     * @return màu của người bỏ ván, hoặc null nếu ván không thay đổi.
+     */
+    public Color checkAbandonAndUpdate(Instant now, Duration abortGrace, Duration forfeitGrace) {
+        if (game.isGameOver()) {
+            return null;
+        }
+
+        // Nhiều người cùng quá hạn: xét người hết hạn trước, bằng nhau thì xét bên đang tới lượt.
+        Color leaver = null;
+        Instant earliestDeadline = null;
+        Color turn = game.getCurrentTurn();
+
+        for (Color color : List.of(turn, turn.opposite())) {
+            Instant since = disconnectedSince.get(color);
+            if (since == null) {
+                continue;
+            }
+
+            Instant deadline = since.plus(hasMoved(color) ? forfeitGrace : abortGrace);
+
+            if (!now.isBefore(deadline)
+                    && (earliestDeadline == null || deadline.isBefore(earliestDeadline))) {
+                leaver = color;
+                earliestDeadline = deadline;
+            }
+        }
+
+        if (leaver == null) {
+            return null;
+        }
+
+        if (hasMoved(leaver)) {
+            game.abandon(leaver);
+        } else {
+            game.abort();
+        }
+
+        finalizeGameIfOver(now);
+        return leaver;
+    }
+
+    public boolean hasMoved(Color color) {
+        // Trắng đi ply 1, Đen đi ply 2.
+        return getPlyCount() >= (color == Color.WHITE ? 1 : 2);
     }
 
     public <T> T locked(Supplier<T> action) {

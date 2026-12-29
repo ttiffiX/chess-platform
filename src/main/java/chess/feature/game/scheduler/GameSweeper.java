@@ -17,11 +17,11 @@ public class GameSweeper {
     private final GameService gameService;
     private final SimpMessagingTemplate messagingTemplate;
 
-    @Scheduled(fixedDelayString = "${app.game.sweep-tick-ms:5000}")
+    @Scheduled(fixedDelayString = "${app.game.sweep-tick-ms:1000}")
     public void sweep() {
         Instant now = Instant.now();
         try {
-            // 1. Ván nào hết giờ thì kết thúc, rồi báo cho người đang online
+            // 1. Ván nào hết giờ hoặc có người bỏ đi thì kết thúc, rồi báo cho người đang online
             for (GameEventResponse ended : gameService.finishExpiredGames(now)) {
                 messagingTemplate.convertAndSend("/topic/game/" + ended.gameId(), ended);
             }

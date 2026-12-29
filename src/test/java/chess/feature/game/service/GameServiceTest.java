@@ -124,7 +124,8 @@ class GameServiceTest {
         assertEquals(session.getGame().getCurrentTurn(), clockOf(session).getActiveColor());
         assertNotNull(session.getTurnStartedAt());
 
-        verify(eventPublisher).publishEvent(any(GameSnapshotRequestedEvent.class));
+        // Ván còn hủy được nên chưa backup.
+        verify(eventPublisher, never()).publishEvent(any(GameSnapshotRequestedEvent.class));
     }
 
     @Test
@@ -275,8 +276,13 @@ class GameServiceTest {
         assertEquals(Color.BLACK, session.getGame().getCurrentTurn());
         assertEquals(Color.BLACK, clockOf(session).getActiveColor());
         assertTrue(clockOf(session).isRunning());
-        verify(eventPublisher, times(2))
+        verify(eventPublisher, never())
                 .publishEvent(any(GameSnapshotRequestedEvent.class));
+
+        // Đen đi nước đầu: từ đây ván được backup.
+        makeMove(session, session.getBlackPlayerId(), "e7", "e5");
+
+        verify(eventPublisher).publishEvent(any(GameSnapshotRequestedEvent.class));
     }
 
     @Test

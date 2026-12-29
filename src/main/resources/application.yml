@@ -51,7 +51,9 @@ app:
       ttl: 7d
       persisted-ttl: 30m
       give-up-ttl: 7d
-    sweep-tick-ms: 5000
+    disconnect-abort-seconds: 10     # mất kết nối trước nước đầu: hủy ván
+    disconnect-forfeit-seconds: 30   # mất kết nối sau khi đã đi: xử thua
+    sweep-tick-ms: 1000
     retry-tick-ms: 1000
     recovery-tick-ms: 60000
     mongo-circuit-open-duration: 30s
