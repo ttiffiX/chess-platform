@@ -5,6 +5,8 @@ import chess.engine.model.Position;
 import chess.engine.model.piece.Color;
 import chess.engine.model.piece.Piece;
 import chess.engine.model.piece.PieceType;
+import chess.exception.AppException;
+import chess.exception.ErrorCode;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 
@@ -21,7 +23,14 @@ public record MoveRequest(
 ) {
     public Move toMove(Color turn) {
         Piece piece = promotionType != null ? promotionType.getPiece(turn) : null;
-        return new Move(parsePosition(from), parsePosition(to), piece);
+        Position source = parsePosition(from);
+        Position target = parsePosition(to);
+
+        if (source.equals(target)) {
+            throw new AppException(ErrorCode.INVALID_MOVE, "From and to positions must be different");
+        }
+
+        return new Move(source, target, piece);
     }
 
     private static Position parsePosition(String pos) {

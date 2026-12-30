@@ -5,8 +5,9 @@ import chess.common.dto.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.converter.MessageConversionException;
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
+import org.springframework.messaging.handler.annotation.support.MethodArgumentNotValidException;
 import org.springframework.messaging.simp.annotation.SendToUser;
-import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 
 import java.util.LinkedHashMap;
@@ -48,12 +49,16 @@ public class WebSocketExceptionHandler {
     ) {
         Map<String, String> errors = new LinkedHashMap<>();
 
-        ex.getBindingResult().getFieldErrors().forEach(error ->
-                errors.putIfAbsent(
-                        error.getField(),
-                        error.getDefaultMessage()
-                )
-        );
+        BindingResult bindingResult = ex.getBindingResult();
+
+        if (bindingResult != null) {
+            bindingResult.getFieldErrors().forEach(error ->
+                    errors.putIfAbsent(
+                            error.getField(),
+                            error.getDefaultMessage()
+                    )
+            );
+        }
 
         log.debug(
                 "WebSocket validation failed fieldCount={} fields={}",
