@@ -45,6 +45,13 @@ public class MoveValidator {
 
         for (MoveRuleValidator rule : rules) {
             if (rule.isApplicable(ctx)) {
+                // Chỉ nước phong cấp mới được kèm quân phong, nếu không chuỗi UCI lưu lại sẽ sai.
+                if (ctx.move().promotedPiece() != null && !(rule instanceof PromotionRuleValidator)) {
+                    return ValidationResult.fail(
+                            InvalidMoveReason.INVALID_PROMOTION,
+                            "Only a promotion move may specify a promotion piece."
+                    );
+                }
                 return rule.validate(ctx);
             }
         }
