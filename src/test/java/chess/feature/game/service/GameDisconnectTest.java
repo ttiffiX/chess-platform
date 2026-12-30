@@ -5,6 +5,7 @@ import chess.engine.model.piece.Color;
 import chess.feature.game.dto.request.CreateGameRequest;
 import chess.feature.game.dto.request.MoveRequest;
 import chess.feature.game.dto.response.GameEventResponse;
+import chess.feature.game.dto.response.GamePresenceResponse;
 import chess.feature.game.event.GameFinishedEvent;
 import chess.feature.game.session.GameSession;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-// Thời gian chờ như application.yml: 10 giây trước nước đầu, 30 giây sau đó.
+// Test tự đặt thời gian chờ: 10 giây trước nước đầu, 30 giây sau đó.
 class GameDisconnectTest {
 
     private ApplicationEventPublisher eventPublisher;
@@ -118,6 +119,40 @@ class GameDisconnectTest {
         assertEquals(GameStatus.ABANDONED, status());
         assertEquals(Color.BLACK, session.getGame().getGameResult().winner());
         verify(eventPublisher).publishEvent(any(GameFinishedEvent.class));
+    }
+
+    @Test
+    @DisplayName("Đã đi rồi rời ván: báo đếm ngược, quay lại thì báo tắt")
+    void presence_ReportedAfterMoving() {
+        connectBoth();
+        move(white, "e2", "e4");
+
+        assertEquals(
+                new GamePresenceResponse(session.getGameId(), Color.WHITE, 30_000L),
+                gameService.playerDisconnected(white, "w1").orElseThrow());
+        assertEquals(
+                new GamePresenceResponse(session.getGameId(), Color.WHITE, null),
+                gameService.playerConnected(session.getGameId(), white, "w2").orElseThrow());
+    }
+
+    @Test
+    @DisplayName("Chưa đi nước nào thì không báo đếm ngược")
+    void presence_SilentBeforeFirstMove() {
+        connectBoth();
+        move(white, "e2", "e4");
+
+        assertTrue(gameService.playerDisconnected(black, "b1").isEmpty());
+        assertTrue(gameService.playerConnected(session.getGameId(), black, "b2").isEmpty());
+    }
+
+    @Test
+    @DisplayName("Còn tab khác hoặc mở thêm tab thì không báo")
+    void presence_SilentWhileStillConnected() {
+        connectBoth();
+        move(white, "e2", "e4");
+
+        assertTrue(gameService.playerConnected(session.getGameId(), white, "w2").isEmpty());
+        assertTrue(gameService.playerDisconnected(white, "w1").isEmpty());
     }
 
     @Test

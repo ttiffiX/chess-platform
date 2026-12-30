@@ -52,7 +52,7 @@ app:
       persisted-ttl: 30m
       give-up-ttl: 7d
     disconnect-abort-seconds: 10     # mất kết nối trước nước đầu: hủy ván
-    disconnect-forfeit-seconds: 30   # mất kết nối sau khi đã đi: xử thua
+    disconnect-forfeit-seconds: 40   # mất kết nối sau khi đã đi: xử thua (FE chờ 10s rồi đếm ngược 30s)
     sweep-tick-ms: 1000
     retry-tick-ms: 1000
     recovery-tick-ms: 60000

@@ -3,6 +3,7 @@ package chess.feature.game.service;
 import chess.feature.game.dto.request.CreateGameRequest;
 import chess.feature.game.dto.request.MoveRequest;
 import chess.feature.game.dto.response.GameEventResponse;
+import chess.feature.game.dto.response.GamePresenceResponse;
 import chess.feature.game.dto.response.GameResponse;
 import chess.engine.model.Move;
 import chess.engine.model.game.Game;
@@ -27,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -41,7 +43,7 @@ public class GameService {
     @Value("${app.game.disconnect-abort-seconds:10}")
     private long disconnectAbortSeconds;
 
-    @Value("${app.game.disconnect-forfeit-seconds:30}")
+    @Value("${app.game.disconnect-forfeit-seconds:40}")
     private long disconnectForfeitSeconds;
 
     private final Map<String, GameSession> activeGames = new ConcurrentHashMap<>();
@@ -309,33 +311,50 @@ public class GameService {
         return session != null && session.getPlayerColor(userId) != null;
     }
 
-    public void playerConnected(String gameId, String userId, String sessionId) {
+    public Optional<GamePresenceResponse> playerConnected(String gameId, String userId, String sessionId) {
         GameSession session = activeGames.get(gameId);
         if (session == null) {
-            return;
+            return Optional.empty();
         }
 
-        session.runLocked(() -> {
+        return session.locked(() -> {
             Color color = session.getPlayerColor(userId);
-            if (color != null) {
-                session.connect(color, sessionId);
+            if (color == null || !session.connect(color, sessionId)) {
+                return Optional.empty();
             }
+
+            return toPresenceResponse(session, color, null);
         });
     }
 
     /**
      * Chỉ ghi nhận thời điểm mất kết nối; việc kết thúc ván do finishExpiredGames làm.
      */
-    public void playerDisconnected(String userId, String sessionId) {
+    public Optional<GamePresenceResponse> playerDisconnected(String userId, String sessionId) {
         // getActiveGameId nhả playerGameLock trước khi lấy khóa session.
         String gameId = getActiveGameId(userId);
         GameSession session = gameId != null ? activeGames.get(gameId) : null;
         if (session == null) {
-            return;
+            return Optional.empty();
         }
 
-        session.runLocked(() ->
-                session.disconnect(session.getPlayerColor(userId), sessionId, Instant.now()));
+        return session.locked(() -> {
+            Color color = session.getPlayerColor(userId);
+            if (!session.disconnect(color, sessionId, Instant.now())) {
+                return Optional.empty();
+            }
+
+            return toPresenceResponse(session, color, disconnectForfeitSeconds * 1000);
+        });
+    }
+
+    // Người chưa đi chỉ làm ván bị hủy nên không cần báo đếm ngược.
+    private Optional<GamePresenceResponse> toPresenceResponse(GameSession session, Color color, Long forfeitInMs) {
+        if (session.getGame().isGameOver() || !session.hasMoved(color)) {
+            return Optional.empty();
+        }
+
+        return Optional.of(new GamePresenceResponse(session.getGameId(), color, forfeitInMs));
     }
 
     public List<GameEventResponse> finishExpiredGames(Instant now) {

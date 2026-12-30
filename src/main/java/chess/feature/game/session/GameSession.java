@@ -65,17 +65,22 @@ public class GameSession {
         }
     }
 
-    public void connect(Color color, String sessionId) {
+    /** @return true nếu người này đang vắng mặt và vừa quay lại. */
+    public boolean connect(Color color, String sessionId) {
         connections.get(color).add(sessionId);
-        disconnectedSince.remove(color);
+        return disconnectedSince.remove(color) != null;
     }
 
-    public void disconnect(Color color, String sessionId, Instant now) {
+    /** @return true nếu đó là phiên cuối cùng, tức người này bắt đầu vắng mặt. */
+    public boolean disconnect(Color color, String sessionId, Instant now) {
         Set<String> sessionIds = connections.get(color);
 
         if (sessionIds.remove(sessionId) && sessionIds.isEmpty()) {
             disconnectedSince.put(color, now);
+            return true;
         }
+
+        return false;
     }
 
     /**
