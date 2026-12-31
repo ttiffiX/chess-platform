@@ -45,6 +45,11 @@ app:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
   oauth2:
     frontend-redirect-uri: ${FRONTEND_REDIRECT_URI:http://localhost:5173/oauth2/redirect}
+  rate-limit:
+    stomp-send:                # mọi message SEND, tính theo userId
+      capacity: 30             # cho phép dồn tối đa 30 message
+      refill-tokens: 15        # mỗi refill-period nạp lại 15
+      refill-period: 1s
   game:
     finished-grace-seconds: 300
     backup:

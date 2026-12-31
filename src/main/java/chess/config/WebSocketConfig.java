@@ -2,6 +2,7 @@ package chess.config;
 
 import chess.security.websocket.StompAuthenticationInterceptor;
 import chess.security.websocket.StompAuthorizationInterceptor;
+import chess.security.websocket.StompRateLimitInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -26,6 +27,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final StompAuthenticationInterceptor stompAuthenticationInterceptor;
     private final StompAuthorizationInterceptor stompAuthorizationInterceptor;
+    private final StompRateLimitInterceptor stompRateLimitInterceptor;
 
     @Value("${app.cors.allowed-origins:http://localhost:5173}")
     private List<String> allowedOrigins;
@@ -64,6 +66,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void configureClientInboundChannel(ChannelRegistration registration) {
         registration.interceptors(
                 stompAuthenticationInterceptor,
+                stompRateLimitInterceptor,
                 stompAuthorizationInterceptor
         );
     }

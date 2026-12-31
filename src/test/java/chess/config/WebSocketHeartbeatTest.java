@@ -2,6 +2,9 @@ package chess.config;
 
 import chess.feature.game.service.GameService;
 import chess.security.jwt.JwtService;
+import chess.security.ratelimit.RateLimitConfig;
+import chess.security.ratelimit.RateLimitService;
+import chess.security.websocket.StompRateLimitInterceptor;
 import chess.security.websocket.StompAuthenticationInterceptor;
 import chess.security.websocket.StompAuthorizationInterceptor;
 import org.junit.jupiter.api.DisplayName;
@@ -43,7 +46,10 @@ class WebSocketHeartbeatTest {
     @Import({
             WebSocketConfig.class,
             StompAuthenticationInterceptor.class,
-            StompAuthorizationInterceptor.class
+            StompAuthorizationInterceptor.class,
+            StompRateLimitInterceptor.class,
+            RateLimitService.class,
+            RateLimitConfig.class
     })
     static class TestApplication {
     }
