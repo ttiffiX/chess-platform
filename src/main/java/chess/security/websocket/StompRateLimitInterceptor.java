@@ -52,8 +52,10 @@ public class StompRateLimitInterceptor implements ChannelInterceptor {
             return message;
         }
 
-        log.debug("STOMP message rate limited userId={} destination={}",
-                principal.getName(), accessor.getDestination());
+        if (rateLimitService.shouldLogRejection(principal.getName())) {
+            log.info("STOMP rate limit hit userId={} destination={}",
+                    principal.getName(), accessor.getDestination());
+        }
 
         messagingTemplate.convertAndSendToUser(
                 principal.getName(),

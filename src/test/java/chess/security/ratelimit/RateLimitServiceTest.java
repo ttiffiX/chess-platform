@@ -24,6 +24,12 @@ class RateLimitServiceTest {
     }
 
     @Test
+    void logsRejectionOnlyOncePerMinute() {
+        assertTrue(service.shouldLogRejection("user-a"));
+        assertFalse(service.shouldLogRejection("user-a"));
+    }
+
+    @Test
     void eachUserHasOwnBucket() {
         for (int i = 0; i < 3; i++) {
             service.tryConsumeStompSend("user-a");
