@@ -7,6 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
+import java.util.Map;
 
 /**
  * Cấu hình rate limit đọc từ {@code app.rate-limit}.
@@ -15,8 +16,26 @@ import java.time.Duration;
 @Validated
 @ConfigurationProperties("app.rate-limit")
 public record RateLimitProperties(
-        @NotNull @Valid Policy stompSend
+        @NotNull @Valid CacheSettings cache,
+        @NotNull Map<RateLimitRule, @Valid Policy> rules
 ) {
+    public RateLimitProperties {
+        for (RateLimitRule rule : RateLimitRule.values()) {
+            if (rules == null || !rules.containsKey(rule)) {
+                throw new IllegalArgumentException("Missing rate limit config for rule " + rule);
+            }
+        }
+    }
+
+    /**
+     * @param expireAfterAccess xô không được dùng trong khoảng này thì bị xóa
+     * @param maxSize           số xô tối đa được giữ cùng lúc
+     */
+    public record CacheSettings(
+            @NotNull Duration expireAfterAccess,
+            @Min(1) long maxSize
+    ) {
+    }
 
     /**
      * Một token bucket: chứa tối đa {@code capacity} token,

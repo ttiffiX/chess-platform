@@ -46,10 +46,38 @@ app:
   oauth2:
     frontend-redirect-uri: ${FRONTEND_REDIRECT_URI:http://localhost:5173/oauth2/redirect}
   rate-limit:
-    stomp-send:                # mọi message SEND, tính theo userId
-      capacity: 30             # cho phép dồn tối đa 30 message
-      refill-tokens: 15        # mỗi refill-period nạp lại 15
-      refill-period: 1s
+    cache:
+      expire-after-access: 5m  # phải dài hơn thời gian nạp đầy của mọi luật
+      max-size: 10000          # số xô tối đa được giữ cùng lúc
+    rules:                    # tên luật khớp với enum RateLimitRule
+      stomp-send:              # mọi message SEND, tính theo userId
+        capacity: 30           # cho phép dồn tối đa 30 message
+        refill-tokens: 15      # mỗi refill-period nạp lại 15
+        refill-period: 1s
+      oauth-login:             # bắt đầu đăng nhập Google, theo IP
+        capacity: 10
+        refill-tokens: 10
+        refill-period: 1m
+      auth-token:              # /api/auth/** (refresh, logout), theo IP
+        capacity: 20
+        refill-tokens: 20
+        refill-period: 1m
+      ws-handshake:            # mở kết nối WebSocket, theo IP
+        capacity: 30
+        refill-tokens: 30
+        refill-period: 1m
+      replay:                  # xem lại ván, theo userId
+        capacity: 10
+        refill-tokens: 20
+        refill-period: 1m
+      analysis-move:           # phân tích một nước đi, theo userId
+        capacity: 30
+        refill-tokens: 5
+        refill-period: 1s
+      api:                     # các API còn lại, theo userId
+        capacity: 60
+        refill-tokens: 10
+        refill-period: 1s
   game:
     finished-grace-seconds: 300
     backup:

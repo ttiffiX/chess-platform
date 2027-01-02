@@ -2,6 +2,7 @@ package chess.security.websocket;
 
 import chess.common.dto.ApiResponse;
 import chess.exception.ErrorCode;
+import chess.security.ratelimit.RateLimitRule;
 import chess.security.ratelimit.RateLimitService;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
@@ -48,11 +49,12 @@ public class StompRateLimitInterceptor implements ChannelInterceptor {
         Principal principal = accessor.getUser();
 
         // Chưa xác thực thì để các interceptor khác từ chối.
-        if (principal == null || rateLimitService.tryConsumeStompSend(principal.getName())) {
+        if (principal == null
+                || rateLimitService.tryConsume(RateLimitRule.STOMP_SEND, principal.getName()).isZero()) {
             return message;
         }
 
-        if (rateLimitService.shouldLogRejection(principal.getName())) {
+        if (rateLimitService.shouldLog(RateLimitRule.STOMP_SEND, principal.getName())) {
             log.info("STOMP rate limit hit userId={} destination={}",
                     principal.getName(), accessor.getDestination());
         }
